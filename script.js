@@ -1,5 +1,5 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.3.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.4.0)
    ========================================================================== */
 
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
@@ -4260,4 +4260,73 @@ function openEditShiftModal(shiftId, startStr) {
 
     const overlay = document.getElementById('addDataModalOverlay');
     if (overlay) overlay.style.display = 'flex';
+}
+
+/* ==========================================================================
+   v6.4.0 INSTALLABLE WEB APP (PWA) SUPPORT
+   ========================================================================== */
+let deferredPwaPrompt = null;
+
+function isIosNonStandalone() {
+    const ua = window.navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    return isIos && !isStandalone;
+}
+
+function initPwaSupport() {
+    const installBtn = document.getElementById('pwaInstallBtn');
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    window.addEventListener('beforeinstallprompt', e => {
+        e.preventDefault();
+        deferredPwaPrompt = e;
+        if (installBtn && !isStandalone) {
+            installBtn.style.display = 'inline-flex';
+        }
+    });
+
+    window.addEventListener('appinstalled', () => {
+        deferredPwaPrompt = null;
+        if (installBtn) installBtn.style.display = 'none';
+        if (typeof showHqToast === 'function') {
+            showHqToast('Dasher Tracker installed as an app!');
+        }
+    });
+
+    if (installBtn && isIosNonStandalone()) {
+        installBtn.style.display = 'inline-flex';
+    }
+}
+
+async function triggerPwaInstall() {
+    const installBtn = document.getElementById('pwaInstallBtn');
+    if (deferredPwaPrompt) {
+        deferredPwaPrompt.prompt();
+        const choice = await deferredPwaPrompt.userChoice.catch(() => ({ outcome: 'dismissed' }));
+        deferredPwaPrompt = null;
+        if (choice && choice.outcome === 'accepted' && installBtn) {
+            installBtn.style.display = 'none';
+        }
+        return;
+    }
+    if (isIosNonStandalone()) {
+        if (typeof showHqToast === 'function') {
+            showHqToast('On iPhone/iPad: tap Share (⬆️) then "Add to Home Screen".');
+        }
+        return;
+    }
+    if (typeof showHqToast === 'function') {
+        showHqToast('Use your browser menu to install or add to Home Screen.');
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initPwaSupport);
+} else {
+    initPwaSupport();
 }

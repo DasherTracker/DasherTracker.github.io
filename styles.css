@@ -3728,6 +3728,35 @@ tfoot td {
     }
 }
 
+/* ==========================================================================
+   v6.4.0 INSTALLABLE WEB APP (PWA) BUTTON
+   ========================================================================== */
+.pwa-install-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.55rem 0.95rem;
+    border-radius: 10px;
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(56, 189, 248, 0.16));
+    color: #a7f3d0;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(16, 185, 129, 0.18);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    white-space: nowrap;
+}
+
+.pwa-install-btn:hover {
+    transform: translateY(-1px);
+    border-color: rgba(52, 211, 153, 0.78);
+    box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+    color: #ecfdf5;
+}
+
+
 
 
 

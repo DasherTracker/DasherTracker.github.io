@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.4.0] - 2026-11-26
+### Added
+- Turned Dasher Tracker into an installable standalone Web App.
+- Added Web App manifest with dark theme and splash screen.
+- Added custom 192px, 512px, and iOS Home Screen icons.
+- Added network-first Service Worker for instant updates and offline shell.
+- Added header Install App button for Android, iOS, and Desktop.
+
 ## [6.3.0] - 2026-11-26
 ### Added
 - Replaced static Cash Tips with multi-method Off-App Tips builder.
