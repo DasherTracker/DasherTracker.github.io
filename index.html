@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=6.5.0">
+    <link rel="stylesheet" href="styles.css?v=6.5.1">
     <!-- PapaParse for CSV parsing -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -93,19 +93,19 @@
         <nav class="workspace-nav-dock" id="workspaceNavDock" aria-label="Dashboard Workspace Sections">
             <button type="button" class="workspace-tab-btn active" id="wsTabBtnOverview" data-ws-tab="overview" onclick="switchWorkspaceTab('overview')">
                 <span class="ws-tab-icon">📊</span>
-                <span class="ws-tab-label">Executive Overview</span>
+                <span class="ws-tab-label"><span class="ws-tab-label-full">Executive Overview</span><span class="ws-tab-label-short">Overview</span></span>
             </button>
             <button type="button" class="workspace-tab-btn" id="wsTabBtnMonthly" data-ws-tab="monthly" onclick="switchWorkspaceTab('monthly')">
                 <span class="ws-tab-icon">📅</span>
-                <span class="ws-tab-label">Monthly Vault &amp; Shifts</span>
+                <span class="ws-tab-label"><span class="ws-tab-label-full">Monthly Vault &amp; Shifts</span><span class="ws-tab-label-short">Monthly</span></span>
             </button>
             <button type="button" class="workspace-tab-btn" id="wsTabBtnTax" data-ws-tab="tax" onclick="switchWorkspaceTab('tax')">
                 <span class="ws-tab-icon">🧾</span>
-                <span class="ws-tab-label">Tax &amp; Upkeep Ledger</span>
+                <span class="ws-tab-label"><span class="ws-tab-label-full">Tax &amp; Upkeep Ledger</span><span class="ws-tab-label-short">Taxes</span></span>
             </button>
             <button type="button" class="workspace-tab-btn" id="wsTabBtnPrestige" data-ws-tab="prestige" onclick="switchWorkspaceTab('prestige')">
                 <span class="ws-tab-icon">🛡️</span>
-                <span class="ws-tab-label">Tipping &amp; Prestige</span>
+                <span class="ws-tab-label"><span class="ws-tab-label-full">Tipping &amp; Prestige</span><span class="ws-tab-label-short">Prestige</span></span>
             </button>
         </nav>
 
@@ -596,7 +596,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v6.5.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v6.5.1</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -1082,6 +1082,6 @@
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script src="script.js?v=6.5.0"></script>
+    <script src="script.js?v=6.5.1"></script>
 </body>
 </html>

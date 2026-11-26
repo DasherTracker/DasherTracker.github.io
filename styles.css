@@ -3765,6 +3765,10 @@ tfoot td {
     gap: 0.5rem;
 }
 
+.ws-tab-label-short {
+    display: none;
+}
+
 @media (max-width: 768px) {
     .dashboard-container {
         padding: calc(0.85rem + env(safe-area-inset-top)) 0.75rem calc(5.8rem + env(safe-area-inset-bottom));
@@ -3843,6 +3847,17 @@ tfoot td {
 
     .ws-tab-icon {
         font-size: 1.05rem;
+    }
+
+    .ws-tab-label-full {
+        display: none;
+    }
+
+    .ws-tab-label-short {
+        display: inline;
+        font-size: 0.72rem;
+        font-weight: 700;
+        white-space: nowrap;
     }
 
     /* 2x2 Compact Hero KPI Grid Above the Fold */

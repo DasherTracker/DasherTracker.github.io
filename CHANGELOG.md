@@ -1,5 +1,10 @@
 # Changelog
 
+## [6.5.1] - 2026-11-26
+### Fixed
+- Shortened mobile bottom nav tabs to single-word labels.
+- Kept full descriptive tab titles on desktop screens.
+
 ## [6.5.0] - 2026-11-26
 ### Added
 - Added fixed bottom navigation bar for smartphone screens.
