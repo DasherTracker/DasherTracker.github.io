@@ -1,5 +1,5 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.4.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.5.0)
    ========================================================================== */
 
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
@@ -2922,7 +2922,7 @@ function addOffAppTipRow(method = 'Cash', amount = 0, note = '') {
     ).join('');
     row.innerHTML = `
         <select class="hq-input offapp-method-select" aria-label="Off-App Tip Method" onchange="recalcShiftPreview()">${optsHtml}</select>
-        <input type="number" step="0.01" min="0" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="${amtStr}" placeholder="0.00" oninput="recalcShiftPreview()">
+        <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="${amtStr}" placeholder="0.00" oninput="recalcShiftPreview()">
         <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" value="${escapeHtml(String(note || ''))}" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
         <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
     `;

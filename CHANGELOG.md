@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.5.0] - 2026-11-26
+### Added
+- Added fixed bottom navigation bar for smartphone screens.
+- Added 2x2 mobile KPI grid above the fold.
+- Converted mobile Shift and Gas tables into stacked cards.
+- Made End-of-Shift Log full-screen on phones with zero auto-zoom.
+- Added floating Quick Log cluster and iPhone safe-area padding.
+
 ## [6.4.0] - 2026-11-26
 ### Added
 - Turned Dasher Tracker into an installable standalone Web App.

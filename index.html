@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Dasher Tracker — Real-Time Delivery Analytics & Tax Intelligence</title>
     <meta name="description" content="Modern real-time delivery earnings, metrics, tipping intelligence, tax deductions, and analytics dashboard for Dashers.">
     <meta name="theme-color" content="#0f172a">
@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=6.4.0">
+    <link rel="stylesheet" href="styles.css?v=6.5.0">
     <!-- PapaParse for CSV parsing -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -72,10 +72,12 @@
                         <span class="verified-text" id="adminVerifiedEmailLabel">🔓 Admin Verified</span>
                         <button type="button" class="admin-signout-mini" onclick="signOutAdmin()" title="Lock Admin Menu">Lock</button>
                     </div>
-                    <button type="button" id="openAddDataModalBtn" class="add-data-cta-btn" onclick="openAddDataModal('shift')">
-                        <span class="plus-icon">＋</span> End-of-Shift Log
-                    </button>
-                    <button type="button" id="openGasOnlyBtn" class="add-data-cta-btn eos-gas-quick-btn" onclick="openAddDataModal('gas')" title="Log gas only (no shift)">⛽</button>
+                    <div class="eos-cta-cluster">
+                        <button type="button" id="openAddDataModalBtn" class="add-data-cta-btn" onclick="openAddDataModal('shift')">
+                            <span class="plus-icon">＋</span> End-of-Shift Log
+                        </button>
+                        <button type="button" id="openGasOnlyBtn" class="add-data-cta-btn eos-gas-quick-btn" onclick="openAddDataModal('gas')" title="Log gas only (no shift)">⛽</button>
+                    </div>
                 </div>
 
                 <button type="button" id="pwaInstallBtn" class="pwa-install-btn" style="display: none;" onclick="triggerPwaInstall()" title="Install Dasher Tracker as an App">
@@ -594,7 +596,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v6.4.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v6.5.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -696,15 +698,15 @@
                     <div class="hq-form-grid-3">
                         <div class="hq-field-group">
                             <label for="shiftMilesInput">Miles Driven</label>
-                            <input type="number" step="0.01" min="0" id="shiftMilesInput" class="hq-input" placeholder="e.g. 119.9" required oninput="recalcShiftPreview()">
+                            <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftMilesInput" class="hq-input" placeholder="e.g. 119.9" required oninput="recalcShiftPreview()">
                         </div>
                         <div class="hq-field-group">
                             <label for="shiftDeliveriesInput">Deliveries (#)</label>
-                            <input type="number" step="1" min="0" id="shiftDeliveriesInput" class="hq-input" placeholder="e.g. 16" required oninput="recalcShiftPreview()">
+                            <input type="number" step="1" min="0" inputmode="numeric" id="shiftDeliveriesInput" class="hq-input" placeholder="e.g. 16" required oninput="recalcShiftPreview()">
                         </div>
                         <div class="hq-field-group">
                             <label for="shiftNoTipsInput"># of No-Tip Orders</label>
-                            <input type="number" step="1" min="0" id="shiftNoTipsInput" class="hq-input" value="0" oninput="recalcShiftPreview()">
+                            <input type="number" step="1" min="0" inputmode="numeric" id="shiftNoTipsInput" class="hq-input" value="0" oninput="recalcShiftPreview()">
                         </div>
                     </div>
                     </div>
@@ -720,11 +722,11 @@
                     <div class="hq-form-grid-2">
                         <div class="hq-field-group">
                             <label for="shiftBasePayInput">Base Pay ($)</label>
-                            <input type="number" step="0.01" min="0" id="shiftBasePayInput" class="hq-input" placeholder="e.g. 59.95" required oninput="recalcShiftPreview()">
+                            <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftBasePayInput" class="hq-input" placeholder="e.g. 59.95" required oninput="recalcShiftPreview()">
                         </div>
                         <div class="hq-field-group">
                             <label for="shiftTipsInput">In-App Tips ($)</label>
-                            <input type="number" step="0.01" min="0" id="shiftTipsInput" class="hq-input" placeholder="e.g. 42.50" required oninput="recalcShiftPreview()">
+                            <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftTipsInput" class="hq-input" placeholder="e.g. 42.50" required oninput="recalcShiftPreview()">
                         </div>
                     </div>
                     <input type="hidden" id="shiftCashTipsInput" value="0.00">
@@ -744,7 +746,7 @@
                                     <option value="PayPal">🅿️ PayPal</option>
                                     <option value="Other">✨ Other</option>
                                 </select>
-                                <input type="number" step="0.01" min="0" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
+                                <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
                                 <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
                                 <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
                             </div>
@@ -1080,6 +1082,6 @@
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script src="script.js?v=6.4.0"></script>
+    <script src="script.js?v=6.5.0"></script>
 </body>
 </html>
