@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=6.2.0">
+    <link rel="stylesheet" href="styles.css?v=6.3.0">
     <!-- PapaParse for CSV parsing -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -584,7 +584,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v6.2.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v6.3.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -707,7 +707,7 @@
                         <span class="eos-caret">▾</span>
                     </button>
                     <div class="eos-card-body">
-                    <div class="hq-form-grid-3">
+                    <div class="hq-form-grid-2">
                         <div class="hq-field-group">
                             <label for="shiftBasePayInput">Base Pay ($)</label>
                             <input type="number" step="0.01" min="0" id="shiftBasePayInput" class="hq-input" placeholder="e.g. 59.95" required oninput="recalcShiftPreview()">
@@ -716,10 +716,30 @@
                             <label for="shiftTipsInput">In-App Tips ($)</label>
                             <input type="number" step="0.01" min="0" id="shiftTipsInput" class="hq-input" placeholder="e.g. 42.50" required oninput="recalcShiftPreview()">
                         </div>
-                        <div class="hq-field-group">
-                            <label for="shiftCashTipsInput">Cash Tips ($)</label>
-                            <input type="number" step="0.01" min="0" id="shiftCashTipsInput" class="hq-input" value="0.00" oninput="recalcShiftPreview()">
+                    </div>
+                    <input type="hidden" id="shiftCashTipsInput" value="0.00">
+                    <div class="offapp-tips-subcard" id="offAppTipsSubcard">
+                        <div class="offapp-tips-header">
+                            <span class="offapp-tips-title">💸 Off-App Tips <span class="offapp-tips-hint">(Cash, Cash App, Venmo, Apple Pay…)</span></span>
+                            <span class="offapp-tips-subtotal" id="offAppTipsSubtotalChip">$0.00</span>
                         </div>
+                        <div id="offAppTipsRowsContainer" class="offapp-tips-rows">
+                            <div class="offapp-tip-row">
+                                <select class="hq-input offapp-method-select" aria-label="Off-App Tip Method" onchange="recalcShiftPreview()">
+                                    <option value="Cash">💵 Cash</option>
+                                    <option value="Cash App">💚 Cash App</option>
+                                    <option value="Venmo">💙 Venmo</option>
+                                    <option value="Apple Pay">🍎 Apple Pay</option>
+                                    <option value="Zelle">💜 Zelle</option>
+                                    <option value="PayPal">🅿️ PayPal</option>
+                                    <option value="Other">✨ Other</option>
+                                </select>
+                                <input type="number" step="0.01" min="0" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
+                                <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
+                                <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
+                            </div>
+                        </div>
+                        <button type="button" id="addOffAppTipBtn" class="hq-add-row-btn" onclick="addOffAppTipRow()">＋ Add Off-App Tip</button>
                     </div>
                     </div>
                   </section>
@@ -1050,6 +1070,6 @@
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script src="script.js?v=6.2.0"></script>
+    <script src="script.js?v=6.3.0"></script>
 </body>
 </html>

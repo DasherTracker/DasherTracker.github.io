@@ -1,5 +1,5 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.2.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.3.0)
    ========================================================================== */
 
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
@@ -1159,6 +1159,11 @@ function renderMonthlySpotlight() {
         const pctTipped = delivNum > 0 ? ((tippedNum / delivNum) * 100).toFixed(1) : '0.0';
         const tipsComb = parseMoneyVal(tr[6]) + parseMoneyVal(tr[7]);
 
+        const allVaultShifts = Array.isArray(liveVaultData && liveVaultData.shifts) ? liveVaultData.shifts : [];
+        const scopedVaultShifts = (typeof currentSelectedYear !== 'undefined' && currentSelectedYear && currentSelectedYear !== 'ALL')
+            ? allVaultShifts.filter(s => String(s.year || '') === String(currentSelectedYear))
+            : allVaultShifts;
+
         vm = {
             gross: tr[9] || '$0.00',
             net: fmtMoneyVal(grossNum - taxNum - gasNum),
@@ -1173,6 +1178,7 @@ function renderMonthlySpotlight() {
             base: tr[5] || '$0.00',
             tips: tr[6] || '$0.00',
             cash: tr[7] || '$0.00',
+            offAppItems: aggregateOffAppTipsFromShifts(scopedVaultShifts),
             tipsComb: fmtMoneyVal(tipsComb),
             tax: tr[8] || '$0.00',
             gas: tr[13] || '$0.00'
@@ -1205,6 +1211,7 @@ function renderMonthlySpotlight() {
             base: r.basePay,
             tips: r.tips,
             cash: r.cashTips,
+            offAppItems: aggregateOffAppTipsFromShifts(shifts),
             tipsComb: fmtMoneyVal(tipsComb),
             tax: r.taxes,
             gas: r.gas
@@ -1254,7 +1261,8 @@ function renderMonthlySpotlight() {
                 <div class="ms-detail-title">💵 Pay Breakdown</div>
                 <div class="ms-kv-row"><span class="ms-kv-label">DoorDash Base Pay</span><span class="ms-kv-val">${escapeHtml(vm.base)}</span></div>
                 <div class="ms-kv-row"><span class="ms-kv-label">In-App Tips</span><span class="ms-kv-val positive-val">${escapeHtml(vm.tips)}</span></div>
-                <div class="ms-kv-row"><span class="ms-kv-label">Cash Tips</span><span class="ms-kv-val">${escapeHtml(vm.cash)}</span></div>
+                <div class="ms-kv-row"><span class="ms-kv-label">Off-App Tips</span><span class="ms-kv-val">${escapeHtml(vm.cash)}</span></div>
+                ${vm.offAppItems && vm.offAppItems.length > 0 ? `<div class="ms-offapp-breakdown">${renderOffAppPillsHtml(vm.offAppItems)}</div>` : ''}
             </div>
             <div class="ms-detail-card">
                 <div class="ms-detail-title">⛽ Taxes &amp; Fuel Costs</div>
@@ -1307,10 +1315,12 @@ function buildDrilldownInnerHtml(monthName) {
                         ${shifts.map(s => {
                             const miscAmt = Number(s.miscAmount || 0);
                             const miscBadge = s.miscCategory ? `<span class="misc-pill-badge">${escapeHtml(s.miscCategory)}</span>` : '';
-                            const noteText = s.miscNote ? escapeHtml(s.miscNote) : (miscAmt > 0 ? 'Bonus / Extra Pay' : '—');
+                            const { cleanMiscNote } = splitMiscAndOffAppNote(s.miscNote);
+                            const noteText = cleanMiscNote ? escapeHtml(cleanMiscNote) : (miscAmt > 0 ? 'Bonus / Extra Pay' : '—');
                             const sId = escapeHtml(s.id || '');
                             const sStart = escapeHtml(s.start || '');
-                            const cashTxt = Number(s.cashTips || 0) > 0 ? ` + $${Number(s.cashTips).toFixed(2)} cash` : '';
+                            const offAppItems = parseOffAppTipsFromShift(s);
+                            const offAppPills = renderOffAppPillsHtml(offAppItems);
                             return `
                                 <tr>
                                     <td>
@@ -1334,7 +1344,8 @@ function buildDrilldownInnerHtml(monthName) {
                                     <td>
                                         <div class="mcell-stack">
                                             <span class="mcell-primary">Base $${Number(s.basePay || 0).toFixed(2)}</span>
-                                            <span class="mcell-sub positive-val">Tips $${Number(s.tips || 0).toFixed(2)}${cashTxt}</span>
+                                            <span class="mcell-sub positive-val">Tips $${Number(s.tips || 0).toFixed(2)}</span>
+                                            ${offAppPills}
                                         </div>
                                     </td>
                                     <td>
@@ -2466,6 +2477,13 @@ function resetShiftFormClean() {
     setVal('shiftTipsInput', '');
     setVal('shiftCashTipsInput', '0.00');
 
+    // Reset Off-App Tips rows back to 1 clean row
+    const offAppContainer = document.getElementById('offAppTipsRowsContainer');
+    if (offAppContainer) {
+        offAppContainer.innerHTML = '';
+        addOffAppTipRow('Cash', 0, '');
+    }
+
     // Reset Misc Pay rows back to 1 clean row
     const miscContainer = document.getElementById('miscPayRowsContainer');
     if (miscContainer) {
@@ -2846,6 +2864,168 @@ function switchAddDataTab(tabName) {
     }
 }
 
+/* --- v6.3.0: Multi-Method Off-App Tips Helpers --- */
+const OFFAPP_METHODS = [
+    { key: 'Cash',      label: '💵 Cash',      icon: '💵', cls: 'offapp-cash' },
+    { key: 'Cash App',  label: '💚 Cash App',  icon: '💚', cls: 'offapp-cashapp' },
+    { key: 'Venmo',     label: '💙 Venmo',     icon: '💙', cls: 'offapp-venmo' },
+    { key: 'Apple Pay', label: '🍎 Apple Pay', icon: '🍎', cls: 'offapp-applepay' },
+    { key: 'Zelle',     label: '💜 Zelle',     icon: '💜', cls: 'offapp-zelle' },
+    { key: 'PayPal',    label: '🅿️ PayPal',    icon: '🅿️', cls: 'offapp-paypal' },
+    { key: 'Other',     label: '✨ Other',     icon: '✨', cls: 'offapp-other' }
+];
+
+function normalizeOffAppMethod(raw) {
+    const s = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (s === 'cashapp') return 'Cash App';
+    if (s === 'venmo') return 'Venmo';
+    if (s === 'applepay') return 'Apple Pay';
+    if (s === 'zelle') return 'Zelle';
+    if (s === 'paypal') return 'PayPal';
+    if (s === 'cash') return 'Cash';
+    return 'Other';
+}
+
+function getOffAppMethodMeta(method) {
+    const norm = normalizeOffAppMethod(method);
+    return OFFAPP_METHODS.find(m => m.key === norm) || OFFAPP_METHODS[OFFAPP_METHODS.length - 1];
+}
+
+function removeDynamicRow(btn, containerSelector, onAfter) {
+    const container = document.querySelector(containerSelector);
+    const row = btn ? btn.closest('.offapp-tip-row, .misc-pay-row') : null;
+    if (!container || !row) return;
+    if (container.children.length > 1) {
+        row.remove();
+    } else {
+        const sel = row.querySelector('select');
+        const num = row.querySelector('input[type="number"]');
+        const txt = row.querySelector('input[type="text"]');
+        if (sel) sel.value = sel.classList.contains('offapp-method-select') ? 'Cash' : '';
+        if (num) num.value = '0.00';
+        if (txt) txt.value = '';
+    }
+    if (typeof onAfter === 'function') onAfter();
+    if (typeof saveEosDraft === 'function') saveEosDraft(false);
+}
+
+function addOffAppTipRow(method = 'Cash', amount = 0, note = '') {
+    const container = document.getElementById('offAppTipsRowsContainer');
+    if (!container) return;
+    const normMethod = normalizeOffAppMethod(method);
+    const amtNum = Number(amount || 0);
+    const amtStr = (!isNaN(amtNum) && amtNum >= 0) ? amtNum.toFixed(2) : '0.00';
+    const row = document.createElement('div');
+    row.className = 'offapp-tip-row';
+    const optsHtml = OFFAPP_METHODS.map(m =>
+        `<option value="${m.key}" ${m.key === normMethod ? 'selected' : ''}>${m.label}</option>`
+    ).join('');
+    row.innerHTML = `
+        <select class="hq-input offapp-method-select" aria-label="Off-App Tip Method" onchange="recalcShiftPreview()">${optsHtml}</select>
+        <input type="number" step="0.01" min="0" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="${amtStr}" placeholder="0.00" oninput="recalcShiftPreview()">
+        <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" value="${escapeHtml(String(note || ''))}" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
+        <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
+    `;
+    container.appendChild(row);
+    recalcShiftPreview();
+}
+
+function collectOffAppTipsSummary() {
+    const domRows = document.querySelectorAll('#offAppTipsRowsContainer .offapp-tip-row');
+    let totalOffApp = 0;
+    const rows = [];
+    const parts = [];
+    domRows.forEach(r => {
+        const method = normalizeOffAppMethod((r.querySelector('.offapp-method-select') || {}).value || 'Cash');
+        const amt = parseFloat((r.querySelector('.offapp-amount-input') || {}).value) || 0;
+        const note = ((r.querySelector('.offapp-note-input') || {}).value || '').trim();
+        if (amt > 0 || note) {
+            totalOffApp += Math.max(0, amt);
+            rows.push({ method, amount: parseFloat(Math.max(0, amt).toFixed(2)), note });
+            const safeNote = note.replace(/[;|]/g, ',');
+            parts.push(`${method}=$${Math.max(0, amt).toFixed(2)}${safeNote ? ` (${safeNote})` : ''}`);
+        }
+    });
+    totalOffApp = parseFloat(totalOffApp.toFixed(2));
+    const hiddenEl = document.getElementById('shiftCashTipsInput');
+    if (hiddenEl) hiddenEl.value = totalOffApp.toFixed(2);
+    const chipEl = document.getElementById('offAppTipsSubtotalChip');
+    if (chipEl) chipEl.textContent = `$${totalOffApp.toFixed(2)}`;
+    const offAppTag = parts.length > 0 ? `OFFAPP: ${parts.join(' ; ')}` : '';
+    return { totalOffApp, rows, offAppTag };
+}
+
+function splitMiscAndOffAppNote(rawMiscNote) {
+    const raw = String(rawMiscNote || '').trim();
+    if (!raw) return { cleanMiscNote: '', offAppRows: [] };
+    const segments = raw.split(/\s*\|\|\s*/);
+    const cleanSegments = [];
+    let offAppTag = '';
+    segments.forEach(seg => {
+        const t = seg.trim();
+        if (!t) return;
+        if (/^OFFAPP:/i.test(t)) {
+            offAppTag = t;
+        } else {
+            cleanSegments.push(t);
+        }
+    });
+    const offAppRows = [];
+    if (offAppTag) {
+        const body = offAppTag.replace(/^OFFAPP:\s*/i, '');
+        body.split(/\s*;\s*/).forEach(item => {
+            const m = item.trim().match(/^([^=]+)=\$([\d.]+)(?:\s*\((.*)\))?$/);
+            if (m) {
+                offAppRows.push({
+                    method: normalizeOffAppMethod(m[1]),
+                    amount: parseFloat(m[2]) || 0,
+                    note: (m[3] || '').trim()
+                });
+            }
+        });
+    }
+    return { cleanMiscNote: cleanSegments.join(' || '), offAppRows };
+}
+
+function combineMiscAndOffAppNote(cleanMiscNote, offAppTag) {
+    return [String(cleanMiscNote || '').trim(), String(offAppTag || '').trim()].filter(Boolean).join(' || ');
+}
+
+function parseOffAppTipsFromShift(s) {
+    if (!s) return [];
+    const { offAppRows } = splitMiscAndOffAppNote(s.miscNote);
+    if (offAppRows.length > 0) return offAppRows;
+    const cashVal = Number(s.cashTips || 0);
+    if (cashVal > 0) return [{ method: 'Cash', amount: cashVal, note: '' }];
+    return [];
+}
+
+function aggregateOffAppTipsFromShifts(shifts) {
+    if (!Array.isArray(shifts) || shifts.length === 0) return [];
+    const totals = {};
+    shifts.forEach(s => {
+        parseOffAppTipsFromShift(s).forEach(item => {
+            const k = normalizeOffAppMethod(item.method);
+            totals[k] = (totals[k] || 0) + (Number(item.amount) || 0);
+        });
+    });
+    return OFFAPP_METHODS
+        .filter(m => (totals[m.key] || 0) > 0.0001)
+        .map(m => ({ method: m.key, amount: parseFloat(totals[m.key].toFixed(2)), note: '' }));
+}
+
+function renderOffAppPillsHtml(items) {
+    if (!Array.isArray(items) || items.length === 0) return '';
+    const pills = items
+        .filter(it => Number(it.amount || 0) > 0)
+        .map(it => {
+            const meta = getOffAppMethodMeta(it.method);
+            const titleAttr = it.note ? ` title="${escapeHtml(it.note)}"` : '';
+            return `<span class="offapp-pill ${meta.cls}"${titleAttr}>${meta.icon} ${escapeHtml(meta.key)} $${Number(it.amount).toFixed(2)}</span>`;
+        });
+    return pills.length > 0 ? `<div class="offapp-pills-wrap">${pills.join('')}</div>` : '';
+}
+
 function addMiscPayRow(initialType = '', initialAmount = 0, initialNote = '', initialIsoDate = '') {
     const container = document.getElementById('miscPayRowsContainer');
     if (!container) return;
@@ -3013,7 +3193,7 @@ function recalcShiftPreview() {
     const miles = parseFloat((document.getElementById('shiftMilesInput') || {}).value) || 0;
     const basePay = parseFloat((document.getElementById('shiftBasePayInput') || {}).value) || 0;
     const tips = parseFloat((document.getElementById('shiftTipsInput') || {}).value) || 0;
-    const cashTips = parseFloat((document.getElementById('shiftCashTipsInput') || {}).value) || 0;
+    const { totalOffApp: cashTips } = collectOffAppTipsSummary();
 
     let calcHoursFormatted = '0:00';
     let totalHrsFloat = 0;
@@ -3162,7 +3342,7 @@ function updateEosChipsAndFooter(shiftInfo) {
     const setChip = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     setChip('eosChipTime', timeParts.join(' • ') || 'Required');
     setChip('eosChipEarn', (info.basePay > 0 || info.tips > 0 || info.cashTips > 0)
-        ? `Base $${info.basePay.toFixed(2)} • Tips $${info.tips.toFixed(2)} • Cash $${info.cashTips.toFixed(2)}`
+        ? `Base $${info.basePay.toFixed(2)} • Tips $${info.tips.toFixed(2)} • Off-App $${info.cashTips.toFixed(2)}`
         : 'Required');
 
     const miscRows = document.querySelectorAll('#miscPayRowsContainer .misc-pay-row');
@@ -3460,6 +3640,11 @@ function saveEosDraft(showToast = false) {
     try {
         const g = id => (document.getElementById(id) || {}).value || '';
         const chk = id => !!(document.getElementById(id) || {}).checked;
+        const offAppRows = Array.from(document.querySelectorAll('#offAppTipsRowsContainer .offapp-tip-row')).map(r => ({
+            method: (r.querySelector('.offapp-method-select') || {}).value || 'Cash',
+            amount: (r.querySelector('.offapp-amount-input') || {}).value || '0.00',
+            note: (r.querySelector('.offapp-note-input') || {}).value || ''
+        }));
         const miscRows = Array.from(document.querySelectorAll('#miscPayRowsContainer .misc-pay-row')).map(r => ({
             type: (r.querySelector('.misc-type-select') || {}).value || '',
             date: (r.querySelector('.misc-date-input') || {}).value || '',
@@ -3487,6 +3672,7 @@ function saveEosDraft(showToast = false) {
                 miles: g('shiftMilesInput'), deliveries: g('shiftDeliveriesInput'), noTips: g('shiftNoTipsInput'),
                 basePay: g('shiftBasePayInput'), tips: g('shiftTipsInput'), cashTips: g('shiftCashTipsInput')
             },
+            offAppRows,
             miscRows,
             gasOn: chk('eosToggleGas'), gasRows,
             expOn: chk('eosToggleExpense'), expRows,
@@ -3523,6 +3709,16 @@ function restoreEosDraft() {
             setVal('shiftDeliveriesInput', d.shift.deliveries); setVal('shiftNoTipsInput', d.shift.noTips);
             setVal('shiftBasePayInput', d.shift.basePay); setVal('shiftTipsInput', d.shift.tips);
             setVal('shiftCashTipsInput', d.shift.cashTips);
+        }
+        const oc = document.getElementById('offAppTipsRowsContainer');
+        if (oc) {
+            if (Array.isArray(d.offAppRows) && d.offAppRows.length > 0) {
+                oc.innerHTML = '';
+                d.offAppRows.forEach(o => addOffAppTipRow(o.method || 'Cash', parseFloat(o.amount) || 0, o.note || ''));
+            } else if (d.shift && parseFloat(d.shift.cashTips) > 0) {
+                oc.innerHTML = '';
+                addOffAppTipRow('Cash', parseFloat(d.shift.cashTips) || 0, '');
+            }
         }
         if (Array.isArray(d.miscRows) && d.miscRows.length > 0) {
             const mc = document.getElementById('miscPayRowsContainer');
@@ -3750,6 +3946,8 @@ async function submitEndOfShift(event) {
     try {
         const calc = recalcShiftPreview();
         const { miscAmount, miscCategory, miscNote } = collectMiscPaySummary();
+        const { offAppTag } = collectOffAppTipsSummary();
+        const combinedMiscNote = combineMiscAndOffAppNote(miscNote, offAppTag);
 
         if (currentEosMode === 'edit') {
             const shiftId = document.getElementById('editShiftIdInput').value;
@@ -3776,7 +3974,7 @@ async function submitEndOfShift(event) {
                 cashTips: document.getElementById('shiftCashTipsInput').value || '0',
                 miscAmount: String(miscAmount),
                 miscCategory: miscCategory,
-                miscNote: miscNote
+                miscNote: combinedMiscNote
             });
 
             const res = await fetch(`${API_BASE_URL}?${params.toString()}`);
@@ -3830,7 +4028,7 @@ async function submitEndOfShift(event) {
                 cashTips: document.getElementById('shiftCashTipsInput').value || '0',
                 miscAmount: String(miscAmount),
                 miscCategory: miscCategory,
-                miscNote: miscNote
+                miscNote: combinedMiscNote
             };
         }
         if (currentEosMode === 'gas' || (document.getElementById('eosToggleGas') || {}).checked) {
@@ -4030,10 +4228,23 @@ function openEditShiftModal(shiftId, startStr) {
     setVal('shiftTipsInput', shift.tips !== undefined ? Number(shift.tips).toFixed(2) : '');
     setVal('shiftCashTipsInput', shift.cashTips !== undefined ? Number(shift.cashTips).toFixed(2) : '0.00');
 
+    const { cleanMiscNote, offAppRows } = splitMiscAndOffAppNote(shift.miscNote);
+    const offAppContainer = document.getElementById('offAppTipsRowsContainer');
+    if (offAppContainer) {
+        offAppContainer.innerHTML = '';
+        if (offAppRows.length > 0) {
+            offAppRows.forEach(o => addOffAppTipRow(o.method, o.amount, o.note));
+        } else if (Number(shift.cashTips || 0) > 0) {
+            addOffAppTipRow('Cash', Number(shift.cashTips), '');
+        } else {
+            addOffAppTipRow('Cash', 0, '');
+        }
+    }
+
     const container = document.getElementById('miscPayRowsContainer');
     if (container) {
         container.innerHTML = '';
-        const parsedRows = parseMiscNoteToRows(shift.miscNote, shift.miscCategory, shift.miscAmount);
+        const parsedRows = parseMiscNoteToRows(cleanMiscNote, shift.miscCategory, shift.miscAmount);
         if (parsedRows.length > 0) {
             parsedRows.forEach(p => addMiscPayRow(p.cat || '💵 Reimbursement', p.amount || 0, p.note, displayDateToIso(p.date)));
         } else {

@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.3.0] - 2026-11-26
+### Added
+- Replaced static Cash Tips with multi-method Off-App Tips builder.
+- Added Cash, Cash App, Venmo, Apple Pay, Zelle, PayPal, Other.
+- Added colored Off-App method badges in Shift Vault Log.
+- Added Off-App Tips breakdown pills in Month Spotlight.
+- Preserved clean Reimbursements separation during Edit Shift and draft restore.
+
 ## [6.2.0] - 2026-11-17
 ### Added
 - Added Month Dropdown Spotlight view for clutter-free monthly insights.
