@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.5.2] - 2026-12-20
+### Improved
+- Deferred external scripts so dashboard renders without blocking.
+- Deduplicated startup API calls to eliminate double backend fetches.
+- Hydrated cached Vault and Expenses immediately for instant paint.
+- Switched Service Worker to stale-while-revalidate for fast PWA opens.
+
 ## [6.5.1] - 2026-11-26
 ### Fixed
 - Shortened mobile bottom nav tabs to single-word labels.

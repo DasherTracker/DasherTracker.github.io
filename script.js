@@ -1,5 +1,5 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.5.1)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.5.2)
    ========================================================================== */
 
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
@@ -118,22 +118,50 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+let isFetchingExpenses = false;
+let isFetchingVault = false;
+
 document.addEventListener('DOMContentLoaded', () => {
-    // 0. Initialize Admin Auth State, Live Visitor Telemetry & Fetch Vault + Expenses
+    // 0. Initialize Admin Auth State & Live Visitor Telemetry
     initAdminAuthState();
     initVisitorCounter();
+
+    // 1. Synchronously hydrate Vault & Expenses from localStorage (0ms instant paint)
+    try {
+        const offlineVault = localStorage.getItem(VAULT_CACHE_KEY);
+        if (offlineVault) {
+            const parsedV = JSON.parse(offlineVault);
+            if (parsedV && typeof parsedV === 'object') {
+                liveVaultData = {
+                    years: Array.isArray(parsedV.years) && parsedV.years.length > 0 ? parsedV.years : [2026],
+                    shifts: Array.isArray(parsedV.shifts) ? parsedV.shifts : [],
+                    gas: Array.isArray(parsedV.gas) ? parsedV.gas : [],
+                    expenses: Array.isArray(parsedV.expenses) ? parsedV.expenses : [],
+                    ratings: parsedV.ratings || null
+                };
+                renderVaultYearSelectorPills();
+            }
+        }
+        const offlineExp = localStorage.getItem('dasher_live_expenses_cache');
+        if (offlineExp) {
+            const parsedE = JSON.parse(offlineExp);
+            if (Array.isArray(parsedE)) liveExpensesData = parsedE;
+        }
+    } catch (e) {}
+
+    // Immediately render cached CSV data if available (0ms instant paint)
+    const hasCached = loadFromLocalStorage();
+
+    // 2. Single deduplicated background sync (never fires double Apps Script calls)
     fetchLiveExpenses();
     fetchLiveVaultData();
 
-    // 1. Immediately render cached data if available (0ms instant paint)
-    const hasCached = loadFromLocalStorage();
-    
-    // 2. Fetch fresh data if cache is empty or older than 5 minutes
+    // 3. Fetch fresh CSV if cache is empty or older than 5 minutes
     const lastFetch = localStorage.getItem(CACHE_TIME_KEY) || 0;
     const isCacheStale = (Date.now() - parseInt(lastFetch)) > 300000;
-    
+
     if (!hasCached || isCacheStale) {
-        fetchDashboardData();
+        fetchDashboardData({ skipVault: true });
     }
 });
 
@@ -171,6 +199,8 @@ async function initVisitorCounter() {
 }
 
 async function fetchLiveExpenses() {
+    if (isFetchingExpenses) return;
+    isFetchingExpenses = true;
     try {
         const fetchUrl = `${EXPENSES_API_URL}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl);
@@ -192,10 +222,14 @@ async function fetchLiveExpenses() {
                 liveExpensesData = JSON.parse(offline);
             } catch (err) {}
         }
+    } finally {
+        isFetchingExpenses = false;
     }
 }
 
 async function fetchLiveVaultData() {
+    if (isFetchingVault) return;
+    isFetchingVault = true;
     try {
         // 1. Primary: Read from Dedicated Dasher Tracker Firebase Realtime Database
         const fbRes = await fetch(`${FIREBASE_DB_URL}/vault.json?_t=${Date.now()}`);
@@ -208,6 +242,12 @@ async function fetchLiveVaultData() {
                 expenses: Array.isArray(fbJson.expenses) ? fbJson.expenses : [],
                 ratings: fbJson.ratings || null
             };
+            if (Array.isArray(fbJson.expenses)) {
+                liveExpensesData = fbJson.expenses;
+                try {
+                    localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(fbJson.expenses));
+                } catch (e) {}
+            }
             try { localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(liveVaultData)); } catch (e) {}
             renderVaultYearSelectorPills();
             if (cachedRawCsvData) processData(cachedRawCsvData);
@@ -253,6 +293,8 @@ async function fetchLiveVaultData() {
                 renderVaultYearSelectorPills();
             } catch (err) {}
         }
+    } finally {
+        isFetchingVault = false;
     }
 }
 
@@ -292,11 +334,13 @@ function updateLastUpdatedTag(timestamp) {
     tag.textContent = minsAgo < 1 ? '• Updated just now' : `• Updated ${minsAgo}m ago`;
 }
 
-async function fetchDashboardData() {
+async function fetchDashboardData(options = {}) {
     const refreshBtn = document.getElementById('refreshBtn');
     if (refreshBtn) refreshBtn.classList.add('loading');
-    fetchLiveExpenses();
-    fetchLiveVaultData();
+    if (!options.skipVault) {
+        fetchLiveExpenses();
+        fetchLiveVaultData();
+    }
     
     try {
         const fetchUrl = `${CSV_URL}&_cb=${Date.now()}`;

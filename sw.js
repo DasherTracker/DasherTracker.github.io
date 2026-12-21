@@ -1,9 +1,9 @@
-const CACHE_NAME = 'dasher-tracker-v6.5.1';
+const CACHE_NAME = 'dasher-tracker-v6.5.2';
 const APP_SHELL = [
     './',
     './index.html',
-    './styles.css?v=6.5.1',
-    './script.js?v=6.5.1',
+    './styles.css?v=6.5.2',
+    './script.js?v=6.5.2',
     './manifest.json',
     './icons/icon-192.png',
     './icons/icon-512.png'
@@ -35,15 +35,24 @@ self.addEventListener('fetch', event => {
     // Bypass external origins (Google Apps Script, Google Sheets, Firebase RTDB, Google Sign-In, CDNs)
     if (url.origin !== self.location.origin) return;
 
+    const networkFetch = fetch(req)
+        .then(res => {
+            if (res && res.status === 200 && res.type === 'basic') {
+                const copy = res.clone();
+                caches.open(CACHE_NAME).then(cache => cache.put(req, copy)).catch(() => {});
+            }
+            return res;
+        })
+        .catch(() => caches.match(req).then(cached => cached || caches.match('./index.html')));
+
+    // Stale-while-revalidate for instant PWA app-shell startup
     event.respondWith(
-        fetch(req)
-            .then(res => {
-                if (res && res.status === 200 && res.type === 'basic') {
-                    const copy = res.clone();
-                    caches.open(CACHE_NAME).then(cache => cache.put(req, copy)).catch(() => {});
-                }
-                return res;
-            })
-            .catch(() => caches.match(req).then(cached => cached || caches.match('./index.html')))
+        caches.match(req).then(cached => {
+            if (cached) {
+                event.waitUntil(networkFetch);
+                return cached;
+            }
+            return networkFetch;
+        })
     );
 });
