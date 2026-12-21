@@ -1,9 +1,9 @@
-const CACHE_NAME = 'dasher-tracker-v6.5.2';
+const CACHE_NAME = 'dasher-tracker-v6.6.0';
 const APP_SHELL = [
     './',
     './index.html',
-    './styles.css?v=6.5.2',
-    './script.js?v=6.5.2',
+    './styles.css?v=6.6.0',
+    './script.js?v=6.6.0',
     './manifest.json',
     './icons/icon-192.png',
     './icons/icon-512.png'

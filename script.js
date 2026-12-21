@@ -1,9 +1,9 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.5.2)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.6.0)
    ========================================================================== */
 
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
-const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbxycgz669MUb1b9HNAB4Zj7LDs2rfJWYC-wFdGNl1nDoCAbmjCLh4BWRsC7ZNWTl9Q/exec';
+const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbwKejAT6h24hpmBYLFQPjuO9_ylotlAgHI-Bo6qpkfpMzKAkCiRXUcJ-hZ7ljx0apU/exec';
 const EXPENSES_API_URL = `${API_BASE_URL}?action=getExpenses`;
 const VAULT_API_URL = `${API_BASE_URL}?action=getVaultData`;
 const FIREBASE_DB_URL = 'https://dasher-tracker-hq-default-rtdb.firebaseio.com';
@@ -1368,9 +1368,12 @@ function buildDrilldownInnerHtml(monthName) {
                             return `
                                 <tr>
                                     <td>
-                                        <div class="mcell-stack">
-                                            <span class="mcell-primary">${escapeHtml(s.start)}</span>
-                                            <span class="mcell-sub">→ ${escapeHtml(s.end)}</span>
+                                        <div class="shift-select-cell">
+                                            <input type="checkbox" class="shift-merge-chk" data-month="${escapeHtml(monthName)}" data-shift-id="${sId}" data-shift-start="${sStart}" aria-label="Select shift to merge" onchange="onShiftMergeCheckboxChange('${escapeHtml(monthName)}', this)">
+                                            <div class="mcell-stack">
+                                                <span class="mcell-primary">${escapeHtml(s.start)}</span>
+                                                <span class="mcell-sub">→ ${escapeHtml(s.end)}</span>
+                                            </div>
                                         </div>
                                     </td>
                                     <td>
@@ -1451,7 +1454,10 @@ function buildDrilldownInnerHtml(monthName) {
             <div class="drilldown-subcard">
                 <div class="drilldown-subcard-header">
                     <h4>🚗 ${escapeHtml(monthName)} Shift Vault Log</h4>
-                    <span class="drilldown-count-pill">${shifts.length} Shifts</span>
+                    <div class="drilldown-header-actions">
+                        <button type="button" id="mergeShiftsBtn-${escapeHtml(monthName)}" class="btn-merge-shifts" style="display: none;" onclick="openMergeShiftsModal('${escapeHtml(monthName)}')">🔀 Merge Selected (0)</button>
+                        <span class="drilldown-count-pill">${shifts.length} Shifts</span>
+                    </div>
                 </div>
                 ${shiftsHtml}
             </div>
@@ -3265,6 +3271,7 @@ function recalcShiftPreview() {
 
     const targetBadge = document.getElementById('shiftVaultTargetBadge');
     if (targetBadge) targetBadge.textContent = `🏛️ Target: ${targetMonth} ${targetYear} Vault`;
+    updateSameDayMilesHint(startVal);
 
     const { miscAmount } = collectMiscPaySummary();
     const grossTotal = basePay + tips + cashTips + miscAmount;
@@ -4373,4 +4380,340 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initPwaSupport);
 } else {
     initPwaSupport();
+}
+
+/* ==========================================================================
+   v6.6.0 1-CLICK MERGE SHIFTS & SMART MILEAGE PICKER
+   ========================================================================== */
+let mergeModalState = {
+    month: '',
+    year: 2026,
+    primaryId: '',
+    primaryOldStart: '',
+    removeIds: [],
+    removeStarts: [],
+    sourceShifts: [],
+    milesSum: 0,
+    mileageMode: 'total',
+    cashTips: 0,
+    miscAmount: 0,
+    miscCategory: '',
+    miscNote: ''
+};
+
+function getSameDayIsoKey(rawDateStr) {
+    if (!rawDateStr) return '';
+    const d = new Date(String(rawDateStr).replace(' ', 'T'));
+    if (isNaN(d.getTime())) {
+        const m = String(rawDateStr).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+        const iso = String(rawDateStr).match(/^(\d{4}-\d{2}-\d{2})/);
+        return iso ? iso[1] : '';
+    }
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function updateSameDayMilesHint(startVal) {
+    const hint = document.getElementById('eosSameDayMilesHint');
+    if (!hint) return;
+    if (currentEosMode !== 'shift' || !startVal) {
+        hint.style.display = 'none';
+        return;
+    }
+    const targetDay = getSameDayIsoKey(startVal);
+    if (!targetDay) {
+        hint.style.display = 'none';
+        return;
+    }
+    const matches = (liveVaultData.shifts || []).filter(s => getSameDayIsoKey(s.start) === targetDay);
+    if (matches.length === 0) {
+        hint.style.display = 'none';
+        return;
+    }
+    const existingMiles = matches.reduce((sum, s) => sum + (Number(s.miles) || 0), 0);
+    hint.textContent = `ℹ️ ${matches.length} shift${matches.length === 1 ? '' : 's'} already logged this day (${existingMiles.toFixed(1)} mi). Enter 0 here if merging later!`;
+    hint.style.display = 'block';
+}
+
+function onShiftMergeCheckboxChange(monthName, chkEl) {
+    if (chkEl) {
+        const tr = chkEl.closest('tr');
+        if (tr) tr.classList.toggle('shift-merge-selected', chkEl.checked);
+    }
+    const chks = Array.from(document.querySelectorAll(`.shift-merge-chk[data-month="${monthName}"]:checked`));
+    const btn = document.getElementById(`mergeShiftsBtn-${monthName}`);
+    if (btn) {
+        btn.style.display = chks.length >= 2 ? 'inline-flex' : 'none';
+        btn.textContent = `🔀 Merge Selected (${chks.length})`;
+    }
+}
+
+function parseShiftDateSafe(str) {
+    if (!str) return null;
+    const d = new Date(String(str).replace(' ', 'T'));
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function openMergeShiftsModal(monthName) {
+    if (!currentAdminUser || !currentAdminUser.email) {
+        showHqToast('Please unlock Admin Access with your Google Account to merge shifts.', true);
+        return openAdminAuthModal();
+    }
+    const checked = Array.from(document.querySelectorAll(`.shift-merge-chk[data-month="${monthName}"]:checked`));
+    if (checked.length < 2) {
+        showHqToast('Select at least 2 shifts to merge.', true);
+        return;
+    }
+    const allShifts = Array.isArray(liveVaultData.shifts) ? liveVaultData.shifts : [];
+    const seen = new Set();
+    const selected = [];
+    checked.forEach(chk => {
+        const id = (chk.getAttribute('data-shift-id') || '').trim();
+        const st = (chk.getAttribute('data-shift-start') || '').trim();
+        const match = allShifts.find(s =>
+            (id && s.id && String(s.id).trim() === id) ||
+            (st && s.start && String(s.start).trim() === st)
+        );
+        if (match) {
+            const key = match.id || match.start;
+            if (!seen.has(key)) { seen.add(key); selected.push(match); }
+        }
+    });
+    if (selected.length < 2) {
+        showHqToast('Could not locate 2 matching shifts in Vault.', true);
+        return;
+    }
+
+    selected.sort((a, b) => {
+        const da = parseShiftDateSafe(a.start);
+        const db = parseShiftDateSafe(b.start);
+        return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+    });
+
+    const primary = selected[0];
+    const secondary = selected.slice(1);
+    const earliestStart = primary.start;
+    const latestShift = selected.reduce((best, s) => {
+        const db = parseShiftDateSafe(best.end);
+        const ds = parseShiftDateSafe(s.end);
+        return (ds && (!db || ds > db)) ? s : best;
+    }, selected[selected.length - 1]);
+
+    const activeHrsSum = selected.reduce((sum, s) => sum + parseHoursToNumber(s.activeHours || s.hours), 0);
+    const milesSum = parseFloat(selected.reduce((sum, s) => sum + (Number(s.miles) || 0), 0).toFixed(2));
+    const deliveriesSum = selected.reduce((sum, s) => sum + Math.round(Number(s.deliveries) || 0), 0);
+    const noTipsSum = selected.reduce((sum, s) => sum + Math.round(Number(s.noTips) || 0), 0);
+    const basePaySum = parseFloat(selected.reduce((sum, s) => sum + (Number(s.basePay) || 0), 0).toFixed(2));
+    const tipsSum = parseFloat(selected.reduce((sum, s) => sum + (Number(s.tips) || 0), 0).toFixed(2));
+    const cashTipsSum = parseFloat(selected.reduce((sum, s) => sum + (Number(s.cashTips) || 0), 0).toFixed(2));
+    const miscAmtSum = parseFloat(selected.reduce((sum, s) => sum + (Number(s.miscAmount) || 0), 0).toFixed(2));
+
+    const cats = [];
+    const cleanNotes = [];
+    selected.forEach(s => {
+        if (s.miscCategory) {
+            String(s.miscCategory).split(/\s*\+\s*/).forEach(c => {
+                const t = c.trim();
+                if (t && !cats.includes(t)) cats.push(t);
+            });
+        }
+        const { cleanMiscNote } = splitMiscAndOffAppNote(s.miscNote);
+        if (cleanMiscNote) cleanNotes.push(cleanMiscNote);
+    });
+    const mergedOffAppItems = aggregateOffAppTipsFromShifts(selected);
+    const offAppTag = mergedOffAppItems.length > 0
+        ? `OFFAPP: ${mergedOffAppItems.map(it => `${it.method}=$${Number(it.amount).toFixed(2)}`).join(' ; ')}`
+        : '';
+    const mergedCleanNote = cleanNotes.join(' | ');
+    const combinedMiscNote = combineMiscAndOffAppNote(mergedCleanNote, offAppTag);
+
+    mergeModalState = {
+        month: primary.month || monthName,
+        year: Number(primary.year) || 2026,
+        primaryId: String(primary.id || '').trim(),
+        primaryOldStart: String(primary.start || '').trim(),
+        removeIds: secondary.map(s => String(s.id || '').trim()).filter(Boolean),
+        removeStarts: secondary.map(s => String(s.start || '').trim()).filter(Boolean),
+        sourceShifts: selected,
+        milesSum,
+        mileageMode: 'total',
+        cashTips: cashTipsSum,
+        miscAmount: miscAmtSum,
+        miscCategory: cats.join(' + '),
+        miscNote: combinedMiscNote
+    };
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('mergeStartInput', parseToIsoDateTimeLocal(earliestStart));
+    setVal('mergeEndInput', parseToIsoDateTimeLocal(latestShift.end));
+    setVal('mergeActiveHoursInput', formatHrsMinsFromFloat(activeHrsSum));
+    setVal('mergeDeliveriesInput', String(deliveriesSum));
+    setVal('mergeNoTipsInput', String(noTipsSum));
+    setVal('mergeBasePayInput', basePaySum.toFixed(2));
+    setVal('mergeTipsInput', tipsSum.toFixed(2));
+    setVal('mergeMilesTotalInput', milesSum > 0 ? milesSum.toFixed(2) : '');
+    setVal('mergeOdoStartInput', '');
+    setVal('mergeOdoEndInput', '');
+
+    const titleEl = document.getElementById('mergeShiftsTitle');
+    const subEl = document.getElementById('mergeShiftsSubtitle');
+    if (titleEl) titleEl.textContent = `Merge ${selected.length} Shifts`;
+    if (subEl) subEl.textContent = `Combining ${selected.length} logs into ${mergeModalState.month} ${mergeModalState.year} Vault`;
+
+    const srcList = document.getElementById('mergeSourceShiftsList');
+    if (srcList) {
+        srcList.innerHTML = selected.map((s, idx) => `
+            <div class="merge-source-chip">
+                <span><strong>${idx === 0 ? 'Keep' : 'Merge'}</strong> • ${escapeHtml(s.start)} → ${escapeHtml(s.end)}</span>
+                <span>${Number(s.miles || 0).toFixed(1)} mi • ${s.deliveries} ord • Base $${Number(s.basePay || 0).toFixed(2)} • Tips $${Number(s.tips || 0).toFixed(2)}</span>
+            </div>
+        `).join('');
+    }
+
+    const offAppEl = document.getElementById('mergeOffAppPreview');
+    if (offAppEl) {
+        offAppEl.innerHTML = mergedOffAppItems.length > 0
+            ? renderOffAppPillsHtml(mergedOffAppItems)
+            : `None ($${cashTipsSum.toFixed(2)})`;
+    }
+    const miscEl = document.getElementById('mergeMiscPreview');
+    if (miscEl) {
+        miscEl.textContent = miscAmtSum > 0 || mergedCleanNote
+            ? `+$${miscAmtSum.toFixed(2)}${mergedCleanNote ? ` — ${mergedCleanNote}` : ''}`
+            : 'None ($0.00)';
+    }
+    const sumReadout = document.getElementById('mergeMilesSumText');
+    if (sumReadout) sumReadout.textContent = `${milesSum.toFixed(2)} mi`;
+
+    setMergeMileageMode('total');
+    const overlay = document.getElementById('mergeShiftsModalOverlay');
+    if (overlay) overlay.style.display = 'flex';
+}
+
+function closeMergeShiftsModal() {
+    const overlay = document.getElementById('mergeShiftsModalOverlay');
+    if (overlay) overlay.style.display = 'none';
+}
+
+function setMergeMileageMode(mode) {
+    mergeModalState.mileageMode = (mode === 'odo' || mode === 'sum') ? mode : 'total';
+    document.querySelectorAll('.merge-mileage-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-mode') === mergeModalState.mileageMode);
+    });
+    const tw = document.getElementById('mergeMilesTotalWrap');
+    const ow = document.getElementById('mergeMilesOdoWrap');
+    const sw = document.getElementById('mergeMilesSumWrap');
+    if (tw) tw.style.display = mergeModalState.mileageMode === 'total' ? 'flex' : 'none';
+    if (ow) ow.style.display = mergeModalState.mileageMode === 'odo' ? 'flex' : 'none';
+    if (sw) sw.style.display = mergeModalState.mileageMode === 'sum' ? 'flex' : 'none';
+    recalcMergePreview();
+}
+
+function getEffectiveMergeMiles() {
+    if (mergeModalState.mileageMode === 'odo') {
+        const s = parseFloat((document.getElementById('mergeOdoStartInput') || {}).value);
+        const e = parseFloat((document.getElementById('mergeOdoEndInput') || {}).value);
+        if (!isNaN(s) && !isNaN(e) && e >= s) return parseFloat((e - s).toFixed(2));
+        return 0;
+    }
+    if (mergeModalState.mileageMode === 'sum') {
+        return parseFloat((mergeModalState.milesSum || 0).toFixed(2));
+    }
+    return parseFloat((parseFloat((document.getElementById('mergeMilesTotalInput') || {}).value) || 0).toFixed(2));
+}
+
+function recalcMergePreview() {
+    const basePay = parseFloat((document.getElementById('mergeBasePayInput') || {}).value) || 0;
+    const tips = parseFloat((document.getElementById('mergeTipsInput') || {}).value) || 0;
+    const activeStr = (document.getElementById('mergeActiveHoursInput') || {}).value || '0:00';
+    const miles = getEffectiveMergeMiles();
+
+    const odoBadge = document.getElementById('mergeOdoCalcBadge');
+    if (odoBadge) odoBadge.textContent = `${miles.toFixed(2)} mi`;
+
+    const gross = basePay + tips + (mergeModalState.cashTips || 0) + (mergeModalState.miscAmount || 0);
+    const hrs = parseHoursToNumber(activeStr) || 0;
+    const hourly = hrs > 0 ? gross / hrs : 0;
+    const tax = gross * 0.30;
+    const irs = miles * IRS_MILEAGE_RATE;
+
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('mergePreviewGross', `$${gross.toFixed(2)}`);
+    setT('mergePreviewHourly', `$${hourly.toFixed(2)}/hr`);
+    setT('mergePreviewTax', `$${tax.toFixed(2)}`);
+    setT('mergePreviewIrs', `$${irs.toFixed(2)}`);
+}
+
+async function submitMergeShifts() {
+    if (!currentAdminUser || !currentAdminUser.email) {
+        showHqToast('Please unlock Admin Access to merge shifts.', true);
+        return openAdminAuthModal();
+    }
+    const startVal = (document.getElementById('mergeStartInput') || {}).value || '';
+    const endVal = (document.getElementById('mergeEndInput') || {}).value || '';
+    if (!startVal || !endVal || new Date(endVal) <= new Date(startVal)) {
+        showHqToast('End time must be after Start time.', true);
+        return;
+    }
+
+    const btn = document.getElementById('confirmMergeShiftsBtn');
+    const prevLbl = btn ? btn.textContent : '🔀 Confirm Merge';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Merging...'; }
+
+    try {
+        const miles = getEffectiveMergeMiles();
+        const mergePayload = {
+            primaryId: mergeModalState.primaryId,
+            primaryOldStart: mergeModalState.primaryOldStart,
+            removeIds: mergeModalState.removeIds,
+            removeStarts: mergeModalState.removeStarts,
+            year: String(mergeModalState.year),
+            month: mergeModalState.month,
+            start: startVal.replace('T', ' '),
+            end: endVal.replace('T', ' '),
+            activeHours: (document.getElementById('mergeActiveHoursInput') || {}).value || '0:00',
+            miles: miles,
+            deliveries: parseInt((document.getElementById('mergeDeliveriesInput') || {}).value, 10) || 0,
+            noTips: parseInt((document.getElementById('mergeNoTipsInput') || {}).value, 10) || 0,
+            basePay: parseFloat((document.getElementById('mergeBasePayInput') || {}).value) || 0,
+            tips: parseFloat((document.getElementById('mergeTipsInput') || {}).value) || 0,
+            cashTips: mergeModalState.cashTips || 0,
+            miscAmount: mergeModalState.miscAmount || 0,
+            miscCategory: mergeModalState.miscCategory || '',
+            miscNote: mergeModalState.miscNote || ''
+        };
+
+        const url = `${API_BASE_URL}?action=mergeShifts&adminEmail=${encodeURIComponent(currentAdminUser.email)}&mergeJson=${encodeURIComponent(JSON.stringify(mergePayload))}`;
+        const res = await fetch(url);
+        const json = await res.json();
+        if (json && json.success && json.shift) {
+            const removedIdSet = new Set(mergeModalState.removeIds);
+            const removedStartSet = new Set(mergeModalState.removeStarts);
+            const allShifts = Array.isArray(liveVaultData.shifts) ? liveVaultData.shifts : [];
+            liveVaultData.shifts = allShifts
+                .filter(s => !(
+                    (s.id && removedIdSet.has(String(s.id).trim())) ||
+                    (s.start && removedStartSet.has(String(s.start).trim()) && String(s.id || '').trim() !== mergeModalState.primaryId)
+                ))
+                .map(s => (String(s.id || '').trim() === mergeModalState.primaryId ? { ...s, ...json.shift } : s));
+
+            if (json.updatedLifetime) {
+                if (!liveVaultData.ratings) liveVaultData.ratings = {};
+                liveVaultData.ratings.lifetime = Number(json.updatedLifetime);
+                latestRatingsState.lifetime = Number(json.updatedLifetime);
+            }
+            syncVaultToLocalAndFirebase();
+            if (cachedRawCsvData) processData(cachedRawCsvData);
+            renderRecentShiftsSnapshot();
+            if (typeof renderMonthlySpotlight === 'function') renderMonthlySpotlight();
+            closeMergeShiftsModal();
+            showHqToast(`Merged ${mergeModalState.sourceShifts.length} shifts into 1 clean record (${miles.toFixed(1)} mi)!`);
+        } else {
+            showHqToast((json && json.error) || 'Failed to merge shifts.', true);
+        }
+    } catch (e) {
+        showHqToast('Network error while merging shifts.', true);
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = prevLbl; }
+    }
 }

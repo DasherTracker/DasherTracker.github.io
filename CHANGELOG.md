@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.0] - 2026-12-20
+### Added
+- Added 1-click Merge Shifts for same-day split or crash logs.
+- Added Smart Mileage Picker (Trip, Start/End Odometer, Sum Logs).
+- Added same-day mileage hint inside End-of-Shift Log.
+- Added mergeShifts Apps Script endpoint syncing Vault and monthly tabs.
+
 ## [6.5.2] - 2026-12-20
 ### Improved
 - Deferred external scripts so dashboard renders without blocking.
