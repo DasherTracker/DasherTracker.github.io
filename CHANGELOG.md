@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.0.1] - 2026-12-26
+### Added
+- Added clickable version pill inside the top header bar.
+- Added in-app update banner with one-tap Update Now button.
+- Added five-minute visible-tab check for newly shipped versions.
+
+### Fixed
+- Switched Service Worker page navigations to network-first loading.
+- Cleared old app caches cleanly before applying updates.
+
 ## [7.0.0] - 2026-12-26
 ### Added
 - Added Live Shift Cockpit with real-time timer and tap counters.

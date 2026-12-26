@@ -1,9 +1,12 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.1)
    ========================================================================== */
 
-const APP_VERSION = '7.0.0';
+const APP_VERSION = '7.0.1';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
+let appUpdateDetectedVersion = null;
+let appUpdateBannerDismissed = false;
+let appSwUpdatePendingReload = false;
 const GIS_TOKEN_STORAGE_KEY = 'dasher_gis_token_v1';
 const LIVE_SHIFT_KEY = 'dasher_live_shift_v1';
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
@@ -143,30 +146,108 @@ function escapeHtml(str) {
 let isFetchingExpenses = false;
 let isFetchingVault = false;
 
-async function checkVersionAutoReload() {
+async function checkForAppUpdate(isManual = false) {
     try {
+        if (isManual && 'serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistration().then(reg => {
+                if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+            }).catch(() => {});
+        }
         const res = await fetch(`./version.json?_t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) return;
+        if (!res.ok) {
+            if (isManual && typeof showHqToast === 'function') {
+                showHqToast('Could not check for updates right now.', true);
+            }
+            return false;
+        }
         const remote = await res.json();
-        if (remote && remote.version && String(remote.version).trim() !== APP_VERSION) {
-            if (remote.forceReload === true || document.visibilityState === 'hidden') {
-                const lastTs = parseInt(localStorage.getItem(AUTO_RELOAD_TS_KEY) || '0', 10) || 0;
-                if ((Date.now() - lastTs) > 60000) {
-                    try { localStorage.setItem(AUTO_RELOAD_TS_KEY, String(Date.now())); } catch (e) {}
-                    window.location.reload();
+        const remoteVer = remote && remote.version ? String(remote.version).trim() : '';
+        if (remoteVer && remoteVer !== APP_VERSION) {
+            appUpdateDetectedVersion = remoteVer;
+            const pill = document.getElementById('appVersionPill');
+            if (pill) {
+                pill.textContent = `↻ v${remoteVer}`;
+                pill.classList.add('has-update');
+                pill.title = `New version v${remoteVer} available — click to update`;
+            }
+            if (!appUpdateBannerDismissed || isManual) {
+                appUpdateBannerDismissed = false;
+                const banner = document.getElementById('appUpdateBanner');
+                const bannerText = document.getElementById('appUpdateBannerText');
+                if (bannerText) {
+                    bannerText.textContent = `🚀 Dasher Tracker v${remoteVer} is ready!`;
                 }
+                if (banner) banner.style.display = 'flex';
+            }
+            if (!isManual && (remote.forceReload === true || document.visibilityState === 'hidden')) {
+                await applyAppUpdateNow(true);
+            }
+            return true;
+        }
+        if (isManual && typeof showHqToast === 'function') {
+            showHqToast(`Dasher Tracker v${APP_VERSION} is up to date!`);
+        }
+        return false;
+    } catch (e) {
+        if (isManual && typeof showHqToast === 'function') {
+            showHqToast('Offline — could not check for updates.', true);
+        }
+        return false;
+    }
+}
+
+async function applyAppUpdateNow(isAuto = false) {
+    if (isAuto) {
+        const lastTs = parseInt(localStorage.getItem(AUTO_RELOAD_TS_KEY) || '0', 10) || 0;
+        if ((Date.now() - lastTs) <= 60000) return;
+    }
+    try { localStorage.setItem(AUTO_RELOAD_TS_KEY, String(Date.now())); } catch (e) {}
+    appSwUpdatePendingReload = true;
+
+    try {
+        if ('caches' in window && typeof window.caches.keys === 'function') {
+            const keys = await window.caches.keys();
+            await Promise.all(
+                keys.filter(k => k.startsWith('dasher-tracker-')).map(k => window.caches.delete(k))
+            );
+        }
+    } catch (e) {}
+
+    try {
+        if ('serviceWorker' in navigator) {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg && reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
             }
         }
     } catch (e) {}
+
+    window.location.reload();
+}
+
+function dismissAppUpdateBanner() {
+    appUpdateBannerDismissed = true;
+    const banner = document.getElementById('appUpdateBanner');
+    if (banner) banner.style.display = 'none';
+}
+
+function checkVersionAutoReload() {
+    return checkForAppUpdate(false);
 }
 
 document.addEventListener('visibilitychange', () => {
-    checkVersionAutoReload();
+    checkForAppUpdate(false);
 });
+
+setInterval(() => {
+    if (document.visibilityState === 'visible') {
+        checkForAppUpdate(false);
+    }
+}, 300000);
 
 document.addEventListener('DOMContentLoaded', () => {
     // 0. Stale-Tab Auto-Reload, Admin Auth State, Live Shift Cockpit, Delegated CRUD & Live Visitor Telemetry
-    checkVersionAutoReload();
+    checkForAppUpdate(false);
     initAdminAuthState();
     initLiveShiftCockpit();
     initDelegatedCrudHandlers();
@@ -4830,7 +4911,30 @@ function initPwaSupport() {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        const hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.register('./sw.js').then(reg => {
+            if (reg) {
+                reg.addEventListener('updatefound', () => {
+                    const nw = reg.installing;
+                    if (!nw) return;
+                    nw.addEventListener('statechange', () => {
+                        if (nw.state === 'installed' && hadController) {
+                            appSwUpdatePendingReload = true;
+                            checkForAppUpdate(false);
+                        }
+                    });
+                });
+            }
+        }).catch(() => {});
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (appSwUpdatePendingReload || appUpdateDetectedVersion) {
+                const lastTs = parseInt(localStorage.getItem(AUTO_RELOAD_TS_KEY) || '0', 10) || 0;
+                if ((Date.now() - lastTs) > 60000) {
+                    try { localStorage.setItem(AUTO_RELOAD_TS_KEY, String(Date.now())); } catch (e) {}
+                    window.location.reload();
+                }
+            }
+        });
     }
 
     window.addEventListener('beforeinstallprompt', e => {

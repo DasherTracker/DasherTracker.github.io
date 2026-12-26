@@ -1,9 +1,9 @@
-const CACHE_NAME = 'dasher-tracker-v7.0.0';
+const CACHE_NAME = 'dasher-tracker-v7.0.1';
 const APP_SHELL = [
     './',
     './index.html',
-    './styles.css?v=7.0.0',
-    './script.js?v=7.0.0',
+    './styles.css?v=7.0.1',
+    './script.js?v=7.0.1',
     './manifest.json',
     './icons/icon-192.png',
     './icons/icon-512.png'
@@ -27,6 +27,12 @@ self.addEventListener('activate', event => {
     );
 });
 
+self.addEventListener('message', event => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
+
 self.addEventListener('fetch', event => {
     const req = event.request;
     if (req.method !== 'GET') return;
@@ -36,6 +42,10 @@ self.addEventListener('fetch', event => {
     if (url.origin !== self.location.origin) return;
     // Always fetch version.json directly from network for stale-tab auto-reload checks
     if (url.pathname.endsWith('/version.json')) return;
+
+    const isNavigation = req.mode === 'navigate'
+        || url.pathname === '/'
+        || url.pathname.endsWith('/index.html');
 
     const networkFetch = fetch(req)
         .then(res => {
@@ -47,7 +57,13 @@ self.addEventListener('fetch', event => {
         })
         .catch(() => caches.match(req).then(cached => cached || caches.match('./index.html')));
 
-    // Stale-while-revalidate for instant PWA app-shell startup
+    // Network-first for HTML navigations so users never get pinned to an older version
+    if (isNavigation) {
+        event.respondWith(networkFetch);
+        return;
+    }
+
+    // Stale-while-revalidate for versioned static assets and icons
     event.respondWith(
         caches.match(req).then(cached => {
             if (cached) {

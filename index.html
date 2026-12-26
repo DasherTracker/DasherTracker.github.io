@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=7.0.0">
+    <link rel="stylesheet" href="styles.css?v=7.0.1">
     <!-- PapaParse for CSV parsing -->
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -33,7 +33,16 @@
     <div class="background-mesh"></div>
     
     <main class="dashboard-container">
-        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.0.0) -->
+        <!-- IN-APP UPDATE BANNER (v7.0.1) -->
+        <div id="appUpdateBanner" class="app-update-banner" role="status" aria-live="polite" style="display: none;">
+            <span id="appUpdateBannerText">🚀 New Dasher Tracker update available!</span>
+            <div class="app-update-banner-actions">
+                <button type="button" id="btnApplyAppUpdate" class="app-update-now-btn" onclick="applyAppUpdateNow()">↻ Update Now</button>
+                <button type="button" class="app-update-dismiss-btn" onclick="dismissAppUpdateBanner()" aria-label="Dismiss update banner">✕</button>
+            </div>
+        </div>
+
+        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.0.1) -->
         <header class="dashboard-header">
             <div class="header-branding">
                 <div class="brand-badge-row">
@@ -42,6 +51,7 @@
                         <h1>Dasher Tracker <span class="hq-header-tag">HQ</span></h1>
                         <div class="header-status-strip">
                             <span class="live-pill"><span class="pulse-dot"></span> Live Vault</span>
+                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.0.1</button>
                             <span class="telemetry-pill" id="visitorPill" title="Real-time verified visits"><span class="telemetry-icon">👁️</span> <span id="valVisitorCount">--</span> Views</span>
                             <span id="lastUpdatedTag">• Updating...</span>
                         </div>
@@ -719,7 +729,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v7.0.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v7.0.1</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -1335,6 +1345,6 @@
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script defer src="script.js?v=7.0.0"></script>
+    <script defer src="script.js?v=7.0.1"></script>
 </body>
 </html>
