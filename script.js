@@ -1,8 +1,8 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.1)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.2)
    ========================================================================== */
 
-const APP_VERSION = '7.0.1';
+const APP_VERSION = '7.0.2';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
@@ -1051,6 +1051,17 @@ function renderExecutiveBento(totalEarnings, totalGas, totalDashHours, totalActi
     const activeHourly = actHrs > 0 ? (totalEarnings / actHrs) : (dashHrs > 0 ? (totalEarnings / dashHrs) : 0);
     const dashHourly = dashHrs > 0 ? (totalEarnings / dashHrs) : 0;
     const gasRoi = totalGas > 0 ? (totalEarnings / totalGas) : 0;
+
+    // 0. Dynamic Scope Titles (Lifetime on All-Time vs selected year e.g. 2026 / 2027)
+    const scopePrefix = currentVaultYear === 'all' ? 'Lifetime' : String(currentVaultYear);
+    const setTitle = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    };
+    setTitle('cardTitleNetProfit', `${scopePrefix} True Net Keep`);
+    setTitle('cardTitleHourly', `${scopePrefix} Avg Hourly Rate`);
+    setTitle('cardTitleDeliveries', `${scopePrefix} Deliveries`);
+    setTitle('cardTitleGasRoi', `${scopePrefix} Gas ROI & Mileage`);
 
     // 1. Hero True Net Keep
     animateValue('cardValNetProfit', trueNetKeep, true);

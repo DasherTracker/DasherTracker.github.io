@@ -1,5 +1,10 @@
 # Changelog
 
+## [7.0.2] - 2026-12-26
+### Improved
+- Labeled Overview KPIs dynamically as Lifetime or selected year.
+- Clarified Lifetime Avg Hourly Rate versus 2026/2027 yearly rates.
+
 ## [7.0.1] - 2026-12-26
 ### Added
 - Added clickable version pill inside the top header bar.
