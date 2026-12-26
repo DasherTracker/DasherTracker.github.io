@@ -1,5 +1,27 @@
 # Changelog
 
+## [7.0.0] - 2026-12-26
+### Added
+- Added Live Shift Cockpit with real-time timer and tap counters.
+- Added Best Days and Peak Hours heatmap analytics.
+- Added Schedule C net and quarterly 1040-ES tax tracker.
+- Added Vehicle MPG and gas station price comparison.
+- Added one-click CPA CSV export and printable tax summary.
+- Added reusable Edit and Delete controls across all logs.
+- Added 24-hour shift duration typo warning guardrail.
+- Added automatic stale-tab reload via version manifest.
+
+### Improved
+- Shrunk header to a sleek one-row command bar.
+- Updated tax calculations to 2026 IRS $0.725/mi rate.
+- Fixed mobile month selector arrows and button tap targets.
+- Made chart toggle bar scroll cleanly on narrow screens.
+
+### Fixed
+- Fixed tax KPI wrapping and ratings mobile form grid.
+- Updated Service Worker to bypass cached version checks.
+- Excluded backup folders from Git and Firebase Hosting.
+
 ## [6.6.0] - 2026-12-20
 ### Added
 - Added 1-click Merge Shifts for same-day split or crash logs.

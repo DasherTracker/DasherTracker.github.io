@@ -1,9 +1,13 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v6.6.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.0)
    ========================================================================== */
 
+const APP_VERSION = '7.0.0';
+const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
+const GIS_TOKEN_STORAGE_KEY = 'dasher_gis_token_v1';
+const LIVE_SHIFT_KEY = 'dasher_live_shift_v1';
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
-const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbwKejAT6h24hpmBYLFQPjuO9_ylotlAgHI-Bo6qpkfpMzKAkCiRXUcJ-hZ7ljx0apU/exec';
+const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbyhY6SZOfXomjMhsW_wT-r7Gnzl_0L_HOg2-rr0vf3GXfQ56qw0WG7XrXsxKlcL9Q/exec';
 const EXPENSES_API_URL = `${API_BASE_URL}?action=getExpenses`;
 const VAULT_API_URL = `${API_BASE_URL}?action=getVaultData`;
 const FIREBASE_DB_URL = 'https://dasher-tracker-hq-default-rtdb.firebaseio.com';
@@ -13,7 +17,23 @@ const CACHE_TIME_KEY = 'dasher_tracker_time_v15';
 const VAULT_CACHE_KEY = 'dasher_tracker_vault_v15';
 const ADMIN_AUTH_STORAGE_KEY = 'dasher_hq_admin_auth_v2';
 const ADMIN_IDENTITY_HASH = '9788f516fc5ba1be1edb34d62bceceb51ad979343df7d64d144b66e5293703e7';
-const IRS_MILEAGE_RATE = 0.67; // 2024-2026 IRS Standard Business Mileage Rate ($0.67/mi)
+const IRS_MILEAGE_RATES = { 2024: 0.67, 2025: 0.70, 2026: 0.725, 2027: 0.725 };
+const IRS_MILEAGE_RATE = 0.725; // Current default (2026 IRS Standard Business Mileage Rate)
+
+function getIrsMileageRate(year) {
+    const y = Number(year);
+    if (!isNaN(y) && IRS_MILEAGE_RATES[y] !== undefined) return IRS_MILEAGE_RATES[y];
+    if (!isNaN(y) && y >= 2026) return 0.725;
+    if (!isNaN(y) && y === 2025) return 0.70;
+    if (!isNaN(y) && y > 0 && y <= 2024) return 0.67;
+    return 0.725;
+}
+
+function formatIrsRateShort(rate) {
+    const r = Number(rate || 0.725);
+    const s = r.toFixed(3);
+    return s.endsWith('0') ? `$${r.toFixed(2)}` : `$${s}`;
+}
 
 // Dedicated Dasher Tracker Firebase Project Config (dasher-tracker-hq DB + Hosting)
 const DASHER_FIREBASE_CONFIG = {
@@ -92,20 +112,22 @@ let liveVaultData = { years: [2026], shifts: [], gas: [], expenses: [] };
 let currentVaultYear = 'all';
 let expandedMonths = {};
 let currentAdminUser = null;
+let gisTokenState = null;
+let lastFinancialSummary = null;
 let latestRatingsState = {
-    lifetime: 1114,
+    lifetime: 0,
     customerRating: 5.0,
     overallRating: 100,
-    stars5: 100,
+    stars5: 0,
     stars4: 0,
     stars3: 0,
     stars2: 0,
     stars1: 0,
-    communication: 18,
-    orderHandling: 19,
-    instructions: 19,
-    friendliness: 20,
-    aboveBeyond: 16
+    communication: 0,
+    orderHandling: 0,
+    instructions: 0,
+    friendliness: 0,
+    aboveBeyond: 0
 };
 
 function escapeHtml(str) {
@@ -121,9 +143,33 @@ function escapeHtml(str) {
 let isFetchingExpenses = false;
 let isFetchingVault = false;
 
+async function checkVersionAutoReload() {
+    try {
+        const res = await fetch(`./version.json?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (remote && remote.version && String(remote.version).trim() !== APP_VERSION) {
+            if (remote.forceReload === true || document.visibilityState === 'hidden') {
+                const lastTs = parseInt(localStorage.getItem(AUTO_RELOAD_TS_KEY) || '0', 10) || 0;
+                if ((Date.now() - lastTs) > 60000) {
+                    try { localStorage.setItem(AUTO_RELOAD_TS_KEY, String(Date.now())); } catch (e) {}
+                    window.location.reload();
+                }
+            }
+        }
+    } catch (e) {}
+}
+
+document.addEventListener('visibilitychange', () => {
+    checkVersionAutoReload();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
-    // 0. Initialize Admin Auth State & Live Visitor Telemetry
+    // 0. Stale-Tab Auto-Reload, Admin Auth State, Live Shift Cockpit, Delegated CRUD & Live Visitor Telemetry
+    checkVersionAutoReload();
     initAdminAuthState();
+    initLiveShiftCockpit();
+    initDelegatedCrudHandlers();
     initVisitorCounter();
 
     // 1. Synchronously hydrate Vault & Expenses from localStorage (0ms instant paint)
@@ -149,8 +195,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     } catch (e) {}
 
-    // Immediately render cached CSV data if available (0ms instant paint)
+    // Immediately render cached CSV/Vault data if available (0ms instant paint)
     const hasCached = loadFromLocalStorage();
+    if (!hasCached && Array.isArray(liveVaultData.shifts) && liveVaultData.shifts.length > 0) {
+        processData([]);
+    }
 
     // 2. Single deduplicated background sync (never fires double Apps Script calls)
     fetchLiveExpenses();
@@ -168,25 +217,30 @@ document.addEventListener('DOMContentLoaded', () => {
 async function initVisitorCounter() {
     const visitorEl = document.getElementById('valVisitorCount');
     if (!visitorEl) return;
-    
+
     try {
         const hasCountedSession = sessionStorage.getItem('dasher_counted_session');
-        
+
         // Fetch current views count
         const getRes = await fetch(`${VISITOR_API_URL}/dasherViews.json`);
+        if (!getRes.ok) {
+            visitorEl.textContent = '--';
+            return;
+        }
         let currentViews = await getRes.json();
-        if (typeof currentViews !== 'number' || isNaN(currentViews)) {
-            currentViews = 1042;
+        if (typeof currentViews !== 'number' || isNaN(currentViews) || currentViews < 0) {
+            visitorEl.textContent = '--';
+            return;
         }
 
-        // Increment if new unique session
+        // Increment if new unique session (direct PUT on /dasherViews.json to satisfy strict RTDB rules)
         if (!hasCountedSession) {
             sessionStorage.setItem('dasher_counted_session', 'true');
             currentViews++;
-            fetch(`${VISITOR_API_URL}.json`, {
-                method: 'PATCH',
+            fetch(`${VISITOR_API_URL}/dasherViews.json`, {
+                method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ dasherViews: currentViews })
+                body: JSON.stringify(currentViews)
             }).catch(() => {});
         }
 
@@ -194,7 +248,7 @@ async function initVisitorCounter() {
         animateValue('valVisitorCount', currentViews, false, '', '', 800);
     } catch (e) {
         console.warn("Visitor counter offline:", e);
-        if (visitorEl) visitorEl.textContent = '1,043';
+        if (visitorEl) visitorEl.textContent = '--';
     }
 }
 
@@ -207,11 +261,12 @@ async function fetchLiveExpenses() {
         const json = await res.json();
         if (json && json.success && Array.isArray(json.items)) {
             liveExpensesData = json.items;
+            liveVaultData.expenses = json.items;
             try {
                 localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(json.items));
             } catch (e) {}
             if (cachedSummaryEarnings !== null && cachedSummaryGas !== null) {
-                renderItemizedLedger(cachedSummaryEarnings, cachedSummaryGas);
+                processData(cachedRawCsvData || []);
             }
         }
     } catch (e) {
@@ -231,29 +286,41 @@ async function fetchLiveVaultData() {
     if (isFetchingVault) return;
     isFetchingVault = true;
     try {
-        // 1. Primary: Read from Dedicated Dasher Tracker Firebase Realtime Database
-        const fbRes = await fetch(`${FIREBASE_DB_URL}/vault.json?_t=${Date.now()}`);
-        const fbJson = await fbRes.json();
-        if (fbJson && Array.isArray(fbJson.shifts) && fbJson.shifts.length > 0) {
-            liveVaultData = {
-                years: Array.isArray(fbJson.years) && fbJson.years.length > 0 ? fbJson.years : [2026],
-                shifts: fbJson.shifts,
-                gas: Array.isArray(fbJson.gas) ? fbJson.gas : [],
-                expenses: Array.isArray(fbJson.expenses) ? fbJson.expenses : [],
-                ratings: fbJson.ratings || null
-            };
-            if (Array.isArray(fbJson.expenses)) {
-                liveExpensesData = fbJson.expenses;
-                try {
-                    localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(fbJson.expenses));
-                } catch (e) {}
+        // 1. Optional Fast Hydration from read-only Firebase RTDB mirror (only if local cache empty or RTDB is newer)
+        try {
+            const fbRes = await fetch(`${FIREBASE_DB_URL}/vault.json?_t=${Date.now()}`);
+            if (fbRes.ok) {
+                const fbJson = await fbRes.json();
+                const localSyncedAt = Number(localStorage.getItem('dasher_vault_synced_at') || 0);
+                const hasLocalShifts = Array.isArray(liveVaultData.shifts) && liveVaultData.shifts.length > 0;
+                const fbNewer = fbJson && Number(fbJson.lastSynced || 0) > localSyncedAt;
+                if (fbJson && Array.isArray(fbJson.shifts) && fbJson.shifts.length > 0 && (!hasLocalShifts || fbNewer)) {
+                    liveVaultData = {
+                        years: Array.isArray(fbJson.years) && fbJson.years.length > 0 ? fbJson.years : [2026],
+                        shifts: fbJson.shifts,
+                        gas: Array.isArray(fbJson.gas) ? fbJson.gas : [],
+                        expenses: Array.isArray(fbJson.expenses) ? fbJson.expenses : [],
+                        ratings: fbJson.ratings || null
+                    };
+                    if (Array.isArray(fbJson.expenses)) {
+                        liveExpensesData = fbJson.expenses;
+                        try {
+                            localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(fbJson.expenses));
+                        } catch (e) {}
+                    }
+                    try {
+                        localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(liveVaultData));
+                        if (fbJson.lastSynced) {
+                            localStorage.setItem('dasher_vault_synced_at', String(Number(fbJson.lastSynced)));
+                        }
+                    } catch (e) {}
+                    renderVaultYearSelectorPills();
+                    processData(cachedRawCsvData || []);
+                }
             }
-            try { localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(liveVaultData)); } catch (e) {}
-            renderVaultYearSelectorPills();
-            if (cachedRawCsvData) processData(cachedRawCsvData);
-        }
+        } catch (fbErr) {}
 
-        // 2. Sync latest from Google Sheets Vault endpoint & mirror to Firebase
+        // 2. Always fetch authoritative Google Sheets Vault endpoint (ZERO anonymous browser PUTs to Firebase!)
         const fetchUrl = `${VAULT_API_URL}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl);
         const json = await res.json();
@@ -273,16 +340,10 @@ async function fetchLiveVaultData() {
             }
             try {
                 localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(liveVaultData));
-                fetch(`${FIREBASE_DB_URL}/vault.json`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...liveVaultData, lastSynced: Date.now() })
-                }).catch(() => {});
+                localStorage.setItem('dasher_vault_synced_at', String(Date.now()));
             } catch (e) {}
             renderVaultYearSelectorPills();
-            if (cachedRawCsvData) {
-                processData(cachedRawCsvData);
-            }
+            processData(cachedRawCsvData || []);
         }
     } catch (e) {
         console.warn("Could not load live Vault data, checking offline cache:", e);
@@ -409,15 +470,107 @@ function parseHoursToNumber(hourStr) {
     return parseFloat(clean.replace(/[^0-9.]/g, '')) || 0;
 }
 
+function partitionExpensesList(items) {
+    const arr = Array.isArray(items) ? items : [];
+    const gearItems = [];
+    const maintItems = [];
+    arr.forEach((item, idx) => {
+        const c = String(item && item.category || '').toLowerCase();
+        const isMaint = c.includes('maint') || c.includes('repair') || c.includes('vehic') || c.includes('auto') || c.includes('tire') || c.includes('oil') || c.includes('brake');
+        const entry = { item, origIdx: idx };
+        if (isMaint) maintItems.push(entry);
+        else gearItems.push(entry);
+    });
+    return { gearItems, maintItems };
+}
+
+function getScopedVaultData() {
+    const allShifts = Array.isArray(liveVaultData.shifts) ? liveVaultData.shifts : [];
+    const allGas = Array.isArray(liveVaultData.gas) ? liveVaultData.gas : [];
+    const shifts = currentVaultYear === 'all'
+        ? allShifts
+        : allShifts.filter(s => Number(s.year) === Number(currentVaultYear));
+    const gas = currentVaultYear === 'all'
+        ? allGas
+        : allGas.filter(g => Number(g.year) === Number(currentVaultYear));
+    const expenses = Array.isArray(liveExpensesData) ? liveExpensesData : [];
+    return { shifts, gas, expenses };
+}
+
+function computeFinancialSummary(totals = {}) {
+    const totalEarnings = Number(totals.totalEarnings) || 0;
+    const totalGas = Number(totals.totalGas) || 0;
+    const totalMiles = Number(totals.totalMiles) || 0;
+    const activeYear = totals.year !== undefined ? totals.year : currentVaultYear;
+    const activeRate = getIrsMileageRate(activeYear === 'all' ? 2026 : activeYear);
+
+    let irsDeduction = 0;
+    if (Array.isArray(totals.shifts) && totals.shifts.length > 0) {
+        irsDeduction = totals.shifts.reduce((sum, s) => {
+            const m = Number(s.miles) || 0;
+            const r = getIrsMileageRate(s.year || (activeYear === 'all' ? 2026 : activeYear));
+            return sum + (m * r);
+        }, 0);
+    } else {
+        irsDeduction = totalMiles * activeRate;
+    }
+
+    let gearTotal = 0;
+    let maintTotal = 0;
+    if (totals.includeExpenses !== false) {
+        const expSrc = Array.isArray(totals.expenses) ? totals.expenses : liveExpensesData;
+        const { gearItems, maintItems } = partitionExpensesList(expSrc);
+        gearTotal = gearItems.reduce((sum, e) => sum + (parseFloat(e.item.cost) || 0), 0);
+        maintTotal = maintItems.reduce((sum, e) => sum + (parseFloat(e.item.cost) || 0), 0);
+    }
+
+    const scheduleCNet = Math.max(0, totalEarnings - irsDeduction - gearTotal);
+    const seTax = scheduleCNet * 0.9235 * 0.153;
+    const estIncomeTax = scheduleCNet * 0.10;
+    const estTaxReserve = seTax + estIncomeTax;
+    const oldGrossTax = totalEarnings * 0.30;
+    const taxOverpaySaved = Math.max(0, oldGrossTax - estTaxReserve);
+    const totalUpkeep = gearTotal + maintTotal;
+    const trueNetKeep = Math.max(0, totalEarnings - totalGas - gearTotal - maintTotal - estTaxReserve);
+    const actualVehicleExpense = totalGas + maintTotal;
+    const effectiveRate = totalMiles > 0 ? (irsDeduction / totalMiles) : activeRate;
+
+    return {
+        totalEarnings,
+        totalGas,
+        totalMiles,
+        irsDeduction,
+        gearTotal,
+        maintTotal,
+        totalUpkeep,
+        scheduleCNet,
+        seTax,
+        estIncomeTax,
+        estTaxReserve,
+        oldGrossTax,
+        taxOverpaySaved,
+        trueNetKeep,
+        actualVehicleExpense,
+        activeRate,
+        effectiveRate
+    };
+}
+
+function fmtCompactMoney(n) {
+    const val = Number(n || 0);
+    return `$${val.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+}
+
 function processData(data) {
     try {
+        const csvRows = Array.isArray(data) ? data : [];
         const monthlyRows = [];
         let totalRow = null;
         let ratingsHeaders = null;
         let ratingsValues = null;
         let feedbackHeaders = null;
         let feedbackValues = null;
-        
+
         let totalEarnings = 0;
         let totalDeliveries = 0;
         let totalGas = 0;
@@ -427,9 +580,10 @@ function processData(data) {
         let totalTaxes = 0;
         let totalMiles = 0;
         let totalDashHoursNum = 0;
+        let totalActiveHoursNum = 0;
         let totalNoTipping = 0;
         let activeMonthsCount = 0;
-        
+
         const chartLabels = [];
         const chartEarnings = [];
         const chartGas = [];
@@ -437,128 +591,86 @@ function processData(data) {
         const chartTippedOrders = [];
         const chartNoTipOrders = [];
 
-        for (let i = 0; i < data.length; i++) {
-            const row = data[i];
+        // Always parse ratings & feedback headers/values from CSV as fallback
+        for (let i = 0; i < csvRows.length; i++) {
+            const row = csvRows[i];
             if (!row || row.length < 1) continue;
-            
+
             const col0 = (row[0] || '').trim().replace(/^"|"$/g, '');
-            
-            // 1. Total Row
             if (col0.toLowerCase() === 'total') {
                 totalRow = row.map(c => (c || '').replace(/^"|"$/g, '').trim());
                 continue;
             }
-            
-            // 2. Ratings Headers & Values
+
             const isRatingsHeaderRow = row.some(c => {
                 const s = (c || '').trim().toLowerCase();
                 return s.includes('lifetime') || s.includes('customer rating') || s.includes('overall dasher rating') || s.includes('5 stars');
             });
             if (isRatingsHeaderRow && !ratingsHeaders) {
                 ratingsHeaders = row.map(c => (c || '').replace(/^"|"$/g, '').trim());
-                for (let j = i + 1; j < data.length; j++) {
-                    if (data[j] && data[j].some(c => /^\d+/.test((c || '').replace(/^"|"$/g, '').trim()))) {
-                        ratingsValues = data[j].map(c => (c || '').replace(/^"|"$/g, '').trim());
+                for (let j = i + 1; j < csvRows.length; j++) {
+                    if (csvRows[j] && csvRows[j].some(c => /^\d+/.test((c || '').replace(/^"|"$/g, '').trim()))) {
+                        ratingsValues = csvRows[j].map(c => (c || '').replace(/^"|"$/g, '').trim());
                         break;
                     }
                 }
                 continue;
             }
-            
-            // 3. Customer Feedback Headers & Values
+
             const isFeedbackHeaderRow = row.some(c => {
                 const s = (c || '').trim().toLowerCase();
                 return s.includes('communication') || s.includes('order handling') || s.includes('friendliness');
             });
             if (isFeedbackHeaderRow && !feedbackHeaders) {
                 feedbackHeaders = row.map(c => (c || '').replace(/^"|"$/g, '').trim());
-                for (let j = i + 1; j < data.length; j++) {
-                    if (data[j] && data[j].some(c => /^\d+/.test((c || '').replace(/^"|"$/g, '').trim()))) {
-                        feedbackValues = data[j].map(c => (c || '').replace(/^"|"$/g, '').trim());
+                for (let j = i + 1; j < csvRows.length; j++) {
+                    if (csvRows[j] && csvRows[j].some(c => /^\d+/.test((c || '').replace(/^"|"$/g, '').trim()))) {
+                        feedbackValues = csvRows[j].map(c => (c || '').replace(/^"|"$/g, '').trim());
                         break;
                     }
                 }
                 continue;
             }
-            
-            // 4. Monthly Rows (Merged with Live Vault Records so newly logged shifts & gas update 100% in real time!)
-            const validMonths = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-            if (validMonths.includes(col0.toLowerCase())) {
-                const { shifts: mShifts, gas: mGas } = getVaultRecordsForMonth(col0);
+        }
 
-                let rawHours = (row[1] || '0').replace(/^"|"$/g, '').trim();
-                let hoursNum = parseHoursToNumber(rawHours);
-                let activeHoursStr = (row[2] || '0').replace(/^"|"$/g, '').trim();
-                let activeHoursNum = parseHoursToNumber(activeHoursStr);
+        const hasVaultShifts = Array.isArray(liveVaultData.shifts) && liveVaultData.shifts.length > 0;
+        const { shifts: scopedShifts, gas: scopedGas } = getScopedVaultData();
 
-                const rawMiles = (row[3] || '0').replace(/^"|"$/g, '').replace(/,/g, '').trim();
-                let milesNum = parseFloat(rawMiles) || 0;
+        if (hasVaultShifts) {
+            // AUTHORITATIVE VAULT AGGREGATION (No Math.max against stale CSV!)
+            MONTH_ORDER.forEach(monthName => {
+                const { shifts: mShifts, gas: mGas } = getVaultRecordsForMonth(monthName);
+                let hoursNum = 0, activeHoursNum = 0, milesNum = 0, deliveries = 0;
+                let basePayNum = 0, tipsNum = 0, cashTipsNum = 0, totalPayNum = 0, noTipCount = 0;
 
-                let deliveries = parseInt((row[4] || '0').replace(/[^0-9]/g, "")) || 0;
+                mShifts.forEach(s => {
+                    const sHrs = parseHoursToNumber(String(s.hours || '0'));
+                    const sAct = parseHoursToNumber(String(s.activeHours || '0')) || sHrs;
+                    hoursNum += sHrs;
+                    activeHoursNum += sAct;
+                    milesNum += Number(s.miles || 0);
+                    deliveries += Number(s.deliveries || 0);
+                    basePayNum += Number(s.basePay || 0);
+                    tipsNum += Number(s.tips || 0);
+                    cashTipsNum += Number(s.cashTips || 0);
+                    totalPayNum += Number(s.total || 0);
+                    noTipCount += Number(s.noTips || 0);
+                });
 
-                const basePayStr = (row[5] || '$0').replace(/^"|"$/g, '').trim();
-                let basePayNum = parseFloat(basePayStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                const tipsStr = (row[6] || '$0').replace(/^"|"$/g, '').trim();
-                let tipsNum = parseFloat(tipsStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                const cashTipsStr = (row[7] || '$0').replace(/^"|"$/g, '').trim();
-                let cashTipsNum = parseFloat(cashTipsStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                const taxesStr = (row[8] || '$0').replace(/^"|"$/g, '').trim();
-                let taxesNum = parseFloat(taxesStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                const totalPayStr = (row[9] || '$0').replace(/^"|"$/g, '').trim();
-                let totalPayNum = parseFloat(totalPayStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                const hourlyRateStr = (row[10] || '$0.00').replace(/^"|"$/g, '').trim();
-                let hourlyRateNum = parseFloat(hourlyRateStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                const gasStr = (row[13] || '$0.00').replace(/^"|"$/g, '').trim();
-                let gasNum = parseFloat(gasStr.replace(/[^0-9.-]+/g, "")) || 0;
-
-                let noTipCount = parseInt((row[11] || '0').replace(/[^0-9]/g, '')) || 0;
-
-                // Live Vault Override: If liveVaultData has newer/more shift records for this month than cached CSV, use live Vault math!
-                if (mShifts.length > 0) {
-                    let vHrs = 0, vActHrs = 0, vMiles = 0, vDeliv = 0, vBase = 0, vTips = 0, vCash = 0, vTotal = 0, vTaxes = 0, vNoTip = 0;
-                    mShifts.forEach(s => {
-                        vHrs += parseHoursToNumber(String(s.hours || '0'));
-                        vActHrs += parseHoursToNumber(String(s.activeHours || '0'));
-                        vMiles += Number(s.miles || 0);
-                        vDeliv += Number(s.deliveries || 0);
-                        vBase += Number(s.basePay || 0);
-                        vTips += Number(s.tips || 0);
-                        vCash += Number(s.cashTips || 0);
-                        vTotal += Number(s.total || 0);
-                        vTaxes += Number(s.taxes || 0);
-                        vNoTip += Number(s.noTips || 0);
-                    });
-                    if (vDeliv >= deliveries || vTotal >= totalPayNum) {
-                        hoursNum = Math.max(hoursNum, vHrs);
-                        rawHours = formatHrsMinsFromFloat(hoursNum);
-                        activeHoursNum = Math.max(activeHoursNum, vActHrs);
-                        activeHoursStr = formatHrsMinsFromFloat(activeHoursNum);
-                        milesNum = Math.max(milesNum, vMiles);
-                        deliveries = Math.max(deliveries, vDeliv);
-                        basePayNum = Math.max(basePayNum, vBase);
-                        tipsNum = Math.max(tipsNum, vTips);
-                        cashTipsNum = Math.max(cashTipsNum, vCash);
-                        totalPayNum = Math.max(totalPayNum, vTotal);
-                        taxesNum = Math.max(taxesNum, vTaxes);
-                        noTipCount = Math.max(noTipCount, vNoTip);
-                        if (activeHoursNum > 0) {
-                            hourlyRateNum = parseFloat((totalPayNum / activeHoursNum).toFixed(2));
-                        }
-                    }
-                }
-
-                if (mGas.length > 0) {
-                    const vGas = mGas.reduce((sum, g) => sum + Number(g.total || 0), 0);
-                    if (vGas >= gasNum) {
-                        gasNum = vGas;
-                    }
-                }
+                const gasNum = mGas.reduce((sum, g) => sum + Number(g.total || 0), 0);
+                const mFin = computeFinancialSummary({
+                    totalEarnings: totalPayNum,
+                    totalGas: gasNum,
+                    totalMiles: milesNum,
+                    shifts: mShifts,
+                    year: currentVaultYear,
+                    includeExpenses: false
+                });
+                const taxesNum = mFin.estTaxReserve;
+                const netKeepNum = mFin.trueNetKeep;
+                const hourlyRateNum = activeHoursNum > 0
+                    ? parseFloat((totalPayNum / activeHoursNum).toFixed(2))
+                    : (hoursNum > 0 ? parseFloat((totalPayNum / hoursNum).toFixed(2)) : 0);
 
                 const tippedCount = Math.max(0, deliveries - noTipCount);
                 const pctNoTipVal = deliveries > 0 ? `${((noTipCount / deliveries) * 100).toFixed(2)}%` : '0.00%';
@@ -572,6 +684,95 @@ function processData(data) {
                 totalTaxes += taxesNum;
                 totalMiles += milesNum;
                 totalDashHoursNum += hoursNum;
+                totalActiveHoursNum += activeHoursNum;
+                totalNoTipping += noTipCount;
+
+                if (totalPayNum > 0 || deliveries > 0 || gasNum > 0) {
+                    activeMonthsCount++;
+                    chartLabels.push(monthName);
+                    chartEarnings.push(totalPayNum);
+                    chartGas.push(gasNum);
+                    const perMile = milesNum > 0 ? (totalPayNum / milesNum) : 0;
+                    chartEfficiency.push(parseFloat(perMile.toFixed(2)));
+                    chartTippedOrders.push(tippedCount);
+                    chartNoTipOrders.push(noTipCount);
+                }
+
+                monthlyRows.push({
+                    month: monthName,
+                    hours: formatHrsMinsFromFloat(hoursNum),
+                    activeHours: formatHrsMinsFromFloat(activeHoursNum),
+                    miles: Math.round(milesNum).toLocaleString('en-US'),
+                    deliveries,
+                    basePay: fmtMoneyVal(basePayNum),
+                    tips: fmtMoneyVal(tipsNum),
+                    cashTips: fmtMoneyVal(cashTipsNum),
+                    taxes: fmtMoneyVal(taxesNum),
+                    gas: fmtMoneyVal(gasNum),
+                    totalPay: fmtMoneyVal(totalPayNum),
+                    hourlyRate: `$${hourlyRateNum.toFixed(2)}`,
+                    noTipping: String(noTipCount),
+                    pctNoTipping: pctNoTipVal,
+                    totalPayNum,
+                    gasNum,
+                    taxesNum,
+                    irsDeductionNum: mFin.irsDeduction,
+                    netKeepNum,
+                    hourlyRateNum,
+                    milesNum,
+                    noTipCount,
+                    tippedCount
+                });
+            });
+        } else {
+            // FALLBACK: CSV monthly rows ONLY when liveVaultData.shifts is empty
+            const validMonths = MONTH_ORDER.map(m => m.toLowerCase());
+            for (let i = 0; i < csvRows.length; i++) {
+                const row = csvRows[i];
+                if (!row || row.length < 1) continue;
+                const col0 = (row[0] || '').trim().replace(/^"|"$/g, '');
+                if (!validMonths.includes(col0.toLowerCase())) continue;
+
+                const rawHours = (row[1] || '0').replace(/^"|"$/g, '').trim();
+                const hoursNum = parseHoursToNumber(rawHours);
+                const activeHoursStr = (row[2] || '0').replace(/^"|"$/g, '').trim();
+                const activeHoursNum = parseHoursToNumber(activeHoursStr) || hoursNum;
+                const rawMiles = (row[3] || '0').replace(/^"|"$/g, '').replace(/,/g, '').trim();
+                const milesNum = parseFloat(rawMiles) || 0;
+                const deliveries = parseInt((row[4] || '0').replace(/[^0-9]/g, ''), 10) || 0;
+                const basePayNum = parseFloat((row[5] || '$0').replace(/[^0-9.-]+/g, '')) || 0;
+                const tipsNum = parseFloat((row[6] || '$0').replace(/[^0-9.-]+/g, '')) || 0;
+                const cashTipsNum = parseFloat((row[7] || '$0').replace(/[^0-9.-]+/g, '')) || 0;
+                const totalPayNum = parseFloat((row[9] || '$0').replace(/[^0-9.-]+/g, '')) || 0;
+                const gasNum = parseFloat((row[13] || '$0').replace(/[^0-9.-]+/g, '')) || 0;
+                const noTipCount = parseInt((row[11] || '0').replace(/[^0-9]/g, ''), 10) || 0;
+
+                const mFin = computeFinancialSummary({
+                    totalEarnings: totalPayNum,
+                    totalGas: gasNum,
+                    totalMiles: milesNum,
+                    year: currentVaultYear,
+                    includeExpenses: false
+                });
+                const taxesNum = mFin.estTaxReserve;
+                const netKeepNum = mFin.trueNetKeep;
+                const hourlyRateNum = activeHoursNum > 0
+                    ? parseFloat((totalPayNum / activeHoursNum).toFixed(2))
+                    : (parseFloat((row[10] || '0').replace(/[^0-9.-]+/g, '')) || 0);
+
+                const tippedCount = Math.max(0, deliveries - noTipCount);
+                const pctNoTipVal = deliveries > 0 ? `${((noTipCount / deliveries) * 100).toFixed(2)}%` : '0.00%';
+
+                totalEarnings += totalPayNum;
+                totalDeliveries += deliveries;
+                totalGas += gasNum;
+                totalBasePay += basePayNum;
+                totalTips += tipsNum;
+                totalCashTips += cashTipsNum;
+                totalTaxes += taxesNum;
+                totalMiles += milesNum;
+                totalDashHoursNum += hoursNum;
+                totalActiveHoursNum += activeHoursNum;
                 totalNoTipping += noTipCount;
 
                 if (totalPayNum > 0 || deliveries > 0 || gasNum > 0) {
@@ -579,8 +780,7 @@ function processData(data) {
                     chartLabels.push(col0);
                     chartEarnings.push(totalPayNum);
                     chartGas.push(gasNum);
-                    const perMile = milesNum > 0 ? (totalPayNum / milesNum) : 0;
-                    chartEfficiency.push(parseFloat(perMile.toFixed(2)));
+                    chartEfficiency.push(milesNum > 0 ? parseFloat((totalPayNum / milesNum).toFixed(2)) : 0);
                     chartTippedOrders.push(tippedCount);
                     chartNoTipOrders.push(noTipCount);
                 }
@@ -591,17 +791,20 @@ function processData(data) {
                     activeHours: activeHoursStr,
                     miles: Math.round(milesNum).toLocaleString('en-US'),
                     deliveries,
-                    basePay: `$${basePayNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                    tips: `$${tipsNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                    cashTips: `$${cashTipsNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                    taxes: `$${taxesNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                    gas: `$${gasNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                    totalPay: `$${totalPayNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                    basePay: fmtMoneyVal(basePayNum),
+                    tips: fmtMoneyVal(tipsNum),
+                    cashTips: fmtMoneyVal(cashTipsNum),
+                    taxes: fmtMoneyVal(taxesNum),
+                    gas: fmtMoneyVal(gasNum),
+                    totalPay: fmtMoneyVal(totalPayNum),
                     hourlyRate: `$${hourlyRateNum.toFixed(2)}`,
                     noTipping: String(noTipCount),
                     pctNoTipping: pctNoTipVal,
                     totalPayNum,
                     gasNum,
+                    taxesNum,
+                    irsDeductionNum: mFin.irsDeduction,
+                    netKeepNum,
                     hourlyRateNum,
                     milesNum,
                     noTipCount,
@@ -610,22 +813,37 @@ function processData(data) {
             }
         }
 
-        // Build live Total Row from the dynamically merged monthly totals so the footer Total Row always matches 100%
+        // Compute unified Schedule C & True Net financial summary across ALL tabs
+        const finSummary = computeFinancialSummary({
+            totalEarnings,
+            totalGas,
+            totalMiles,
+            shifts: scopedShifts,
+            year: currentVaultYear,
+            includeExpenses: true
+        });
+        lastFinancialSummary = finSummary;
+
+        const effectiveActiveHourly = totalActiveHoursNum > 0
+            ? (totalEarnings / totalActiveHoursNum)
+            : (totalDashHoursNum > 0 ? (totalEarnings / totalDashHoursNum) : 0);
+
+        const totalLabel = currentVaultYear === 'all' ? 'All-Time Total' : `${currentVaultYear} Total`;
         const liveTotalRow = [
-            'Total',
+            totalLabel,
             formatHrsMinsFromFloat(totalDashHoursNum),
-            totalRow && totalRow[2] ? totalRow[2] : formatHrsMinsFromFloat(totalDashHoursNum * 0.81),
+            formatHrsMinsFromFloat(totalActiveHoursNum),
             Math.round(totalMiles).toLocaleString('en-US'),
             totalDeliveries.toLocaleString('en-US'),
-            `$${totalBasePay.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            `$${totalTips.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            `$${totalCashTips.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            `$${totalTaxes.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            `$${totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-            `$${(totalDashHoursNum > 0 ? (totalEarnings / totalDashHoursNum) : 0).toFixed(2)}`,
+            fmtMoneyVal(totalBasePay),
+            fmtMoneyVal(totalTips),
+            fmtMoneyVal(totalCashTips),
+            fmtMoneyVal(finSummary.estTaxReserve),
+            fmtMoneyVal(totalEarnings),
+            `$${effectiveActiveHourly.toFixed(2)}`,
             totalNoTipping.toLocaleString('en-US'),
             totalDeliveries > 0 ? `${((totalNoTipping / totalDeliveries) * 100).toFixed(2)}%` : '0.00%',
-            `$${totalGas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+            fmtMoneyVal(totalGas)
         ];
         totalRow = liveTotalRow;
 
@@ -633,9 +851,9 @@ function processData(data) {
         if (!ratingsHeaders) {
             ratingsHeaders = ['LifeTime Deliveries', 'Customer Rating', 'Overall Dasher Rating', '5 stars', '4 stars', '3 stars', '2 stars', '1 star\'s', 'No Reviews', '% No reviews'];
         }
-        if (!ratingsValues && data.length > 14) {
-            for (let k = 13; k < data.length; k++) {
-                const rowClean = data[k].map(c => (c || '').replace(/^"|"$/g, '').trim()).filter(c => c !== '');
+        if (!ratingsValues && csvRows.length > 14) {
+            for (let k = 13; k < csvRows.length; k++) {
+                const rowClean = csvRows[k].map(c => (c || '').replace(/^"|"$/g, '').trim()).filter(c => c !== '');
                 if (rowClean.some(c => /^\d+/.test(c))) {
                     ratingsValues = rowClean;
                     break;
@@ -645,9 +863,9 @@ function processData(data) {
         if (!feedbackHeaders) {
             feedbackHeaders = ['Communication', 'order handling', 'followed delivery instuctions', 'Friendliness', 'Above & Beyond'];
         }
-        if (!feedbackValues && data.length > 15) {
-            for (let k = 14; k < data.length; k++) {
-                const rowClean = data[k].map(c => (c || '').replace(/^"|"$/g, '').trim()).filter(c => c !== '');
+        if (!feedbackValues && csvRows.length > 15) {
+            for (let k = 14; k < csvRows.length; k++) {
+                const rowClean = csvRows[k].map(c => (c || '').replace(/^"|"$/g, '').trim()).filter(c => c !== '');
                 if (rowClean.some(c => /^\d+/.test(c)) && rowClean !== ratingsValues) {
                     feedbackValues = rowClean;
                     break;
@@ -655,19 +873,22 @@ function processData(data) {
             }
         }
 
+        const peakIntel = computePeakHoursIntelligence(scopedShifts);
+
         cachedChartData = {
-            labels: chartLabels,
-            earnings: chartEarnings,
-            gas: chartGas,
-            efficiency: chartEfficiency,
-            tippedOrders: chartTippedOrders,
-            noTipOrders: chartNoTipOrders,
+            labels: chartLabels.length > 0 ? chartLabels : ['Jan', 'Feb', 'Mar'],
+            earnings: chartEarnings.length > 0 ? chartEarnings : [0, 0, 0],
+            gas: chartGas.length > 0 ? chartGas : [0, 0, 0],
+            efficiency: chartEfficiency.length > 0 ? chartEfficiency : [0, 0, 0],
+            tippedOrders: chartTippedOrders.length > 0 ? chartTippedOrders : [0, 0, 0],
+            noTipOrders: chartNoTipOrders.length > 0 ? chartNoTipOrders : [0, 0, 0],
+            peakDays: peakIntel.days,
             breakdown: {
                 basePay: totalBasePay,
                 tips: totalTips,
                 cashTips: totalCashTips,
                 gas: totalGas,
-                taxes: totalTaxes
+                taxes: finSummary.estTaxReserve
             }
         };
 
@@ -677,19 +898,25 @@ function processData(data) {
             ? latestRatingsState.lifetime
             : totalDeliveries;
 
-        renderExecutiveBento(totalEarnings, totalGas, totalDashHoursNum, totalMiles);
+        renderExecutiveBento(totalEarnings, totalGas, totalDashHoursNum, totalActiveHoursNum, totalMiles, finSummary);
         renderTippingIntelligence(displayTotalDeliveries, totalNoTipping, totalTips + totalCashTips, totalEarnings);
-        renderDeductionsIntelligence(totalMiles, totalGas, displayTotalDeliveries);
-        renderItemizedLedger(totalEarnings, totalGas);
+        renderDeductionsIntelligence(totalMiles, totalGas, displayTotalDeliveries, finSummary);
+        renderVehicleMpgIntelligence(scopedGas, totalMiles, totalGas);
+        renderItemizedLedger(totalEarnings, totalGas, finSummary);
         renderSecondaryKpis(totalEarnings, totalBasePay, totalTips + totalCashTips, totalGas);
+        renderPeakHoursIntelligence(scopedShifts, peakIntel);
         renderRecentShiftsSnapshot();
         renderChart(currentChartType);
         renderFeedback(feedbackHeaders, feedbackValues);
+        renderTotalRow(totalRow, totalMiles, finSummary);
         renderTable(monthlyRows);
-        renderTotalRow(totalRow, totalMiles);
-        
+
         const countBadge = document.getElementById('tableMonthCountBadge');
-        if (countBadge) countBadge.textContent = `${activeMonthsCount} Active Months`;
+        if (countBadge) {
+            countBadge.textContent = currentVaultYear === 'all'
+                ? `${activeMonthsCount} Active Months`
+                : `${currentVaultYear} Vault • ${activeMonthsCount} Active Months`;
+        }
 
     } catch (err) {
         console.error("Error in processData:", err);
@@ -732,39 +959,67 @@ function animateValue(elementId, targetValue, isCurrency = false, prefix = '', s
 }
 
 /* ==========================================================================
-   BENTO KPI RENDERERS
+   BENTO KPI RENDERERS (UNIFIED TRUE NET & ACTIVE HOURLY)
    ========================================================================== */
-function renderExecutiveBento(totalEarnings, totalGas, totalHours, totalMiles) {
-    const netProfit = totalEarnings - totalGas;
-    const profitMargin = totalEarnings > 0 ? ((netProfit / totalEarnings) * 100).toFixed(1) : '0.0';
-    const hourlyRate = totalHours > 0 ? (totalEarnings / totalHours) : 0;
+function renderExecutiveBento(totalEarnings, totalGas, totalDashHours, totalActiveHours, totalMiles, finSummary) {
+    const fin = finSummary || computeFinancialSummary({ totalEarnings, totalGas, totalMiles });
+    const trueNetKeep = fin.trueNetKeep;
+    const profitMargin = totalEarnings > 0 ? ((trueNetKeep / totalEarnings) * 100).toFixed(1) : '0.0';
+    const actHrs = Number(totalActiveHours) || 0;
+    const dashHrs = Number(totalDashHours) || 0;
+    const activeHourly = actHrs > 0 ? (totalEarnings / actHrs) : (dashHrs > 0 ? (totalEarnings / dashHrs) : 0);
+    const dashHourly = dashHrs > 0 ? (totalEarnings / dashHrs) : 0;
     const gasRoi = totalGas > 0 ? (totalEarnings / totalGas) : 0;
 
-    // 1. Hero Net Profit
-    animateValue('cardValNetProfit', netProfit, true);
+    // 1. Hero True Net Keep
+    animateValue('cardValNetProfit', trueNetKeep, true);
     const marginChip = document.getElementById('cardProfitMarginChip');
-    if (marginChip) marginChip.textContent = `⚡ ${profitMargin}% Profit Margin`;
+    if (marginChip) marginChip.textContent = `⚡ ${profitMargin}% True Margin`;
+    const waterfallSub = document.getElementById('cardNetWaterfallSub');
+    if (waterfallSub) {
+        const upkeepPart = fin.totalUpkeep > 0 ? ` • -Upkeep ${fmtCompactMoney(fin.totalUpkeep)}` : '';
+        waterfallSub.textContent = `After Gas ${fmtCompactMoney(totalGas)} • Tax ${fmtCompactMoney(fin.estTaxReserve)}${upkeepPart}`;
+    }
 
-    // 2. Hourly Rate
-    animateValue('cardValHourly', hourlyRate, true, '', ' / hr');
+    // 2. Active Hourly Rate (Primary Hero) + Dash Hourly Subtext
+    animateValue('cardValHourly', activeHourly, true, '', ' / hr');
     const hoursChip = document.getElementById('cardTotalHoursChip');
-    if (hoursChip) hoursChip.textContent = `${Math.round(totalHours)} Dash Hrs`;
+    if (hoursChip) hoursChip.textContent = `${Math.round(actHrs)} Active Hrs`;
+    const dashHourlySub = document.getElementById('cardDashHourlySub');
+    if (dashHourlySub) dashHourlySub.textContent = `Dash: $${dashHourly.toFixed(2)} / hr • ${Math.round(dashHrs)}h`;
 
     // 3. Gas ROI Efficiency
     const roiObj = document.getElementById('cardValGasRoi');
     if (roiObj) roiObj.textContent = `$${gasRoi.toFixed(2)}`;
     const milesChip = document.getElementById('cardTotalMilesChip');
-    if (milesChip) milesChip.textContent = `${Math.round(totalMiles || 8986).toLocaleString()} Miles Tracked`;
+    if (milesChip) milesChip.textContent = `${Math.round(totalMiles || 0).toLocaleString()} Miles Tracked`;
 }
 
 /* ==========================================================================
-   TAX DEDUCTIONS & EXPENSE INTELLIGENCE RENDERER
+   TAX DEDUCTIONS, SCHEDULE C, QUARTERLY 1040-ES & VEHICLE MPG INTELLIGENCE
    ========================================================================== */
-function renderDeductionsIntelligence(totalMiles, totalGas, totalDeliveries) {
-    const totalDeduction = totalMiles * IRS_MILEAGE_RATE;
+function renderDeductionsIntelligence(totalMiles, totalGas, totalDeliveries, finSummary) {
+    const fin = finSummary || computeFinancialSummary({ totalEarnings: cachedSummaryEarnings || 0, totalGas, totalMiles });
+    const totalDeduction = fin.irsDeduction;
     const advantageOverGas = Math.max(0, totalDeduction - totalGas);
-    const taxSavings = totalDeduction * 0.25; // Estimated ~25% self-employment & income tax shield
+    const taxSavings = totalDeduction * 0.25;
     const deductionPerOrder = totalDeliveries > 0 ? (totalDeduction / totalDeliveries) : 0;
+
+    // Year-aware dynamic IRS rate badges
+    const rateStr = formatIrsRateShort(fin.effectiveRate);
+    const rateBadge = document.getElementById('deductionsRateBadge');
+    const rateChip = document.getElementById('cardDeductionRateChip');
+    const summaryNote = document.getElementById('compSummaryNote');
+    if (currentVaultYear === 'all') {
+        if (rateBadge) rateBadge.textContent = `IRS Standard Mileage (Weighted ${rateStr}/mi • 2026: $0.725/mi)`;
+        if (rateChip) rateChip.textContent = `@ ${rateStr} / mi (weighted)`;
+        if (summaryNote) summaryNote.innerHTML = `💡 <strong>Tax Tip:</strong> Multi-year IRS standard mileage rates (2024: $0.67 • 2025: $0.70 • 2026: $0.725/mi) are blended automatically by shift year!`;
+    } else {
+        const yrRateStr = formatIrsRateShort(getIrsMileageRate(currentVaultYear));
+        if (rateBadge) rateBadge.textContent = `${currentVaultYear} IRS Standard Mileage (${yrRateStr}/mi)`;
+        if (rateChip) rateChip.textContent = `@ ${yrRateStr} / mile`;
+        if (summaryNote) summaryNote.innerHTML = `💡 <strong>Tax Tip:</strong> Using the ${escapeHtml(String(currentVaultYear))} IRS standard mileage rate (${escapeHtml(yrRateStr)}/mi) gives you a significantly larger write-off than actual gas receipts alone!`;
+    }
 
     // Animate Deduction Metric Cards
     animateValue('cardValTotalDeduction', totalDeduction, true);
@@ -772,15 +1027,15 @@ function renderDeductionsIntelligence(totalMiles, totalGas, totalDeliveries) {
     animateValue('cardValDeductionPerOrder', deductionPerOrder, true, '', ' / order');
 
     const milesEl = document.getElementById('cardValDeductionMiles');
-    if (milesEl) milesEl.textContent = `${Math.round(totalMiles).toLocaleString()} mi`;
+    if (milesEl) milesEl.textContent = `${Math.round(totalMiles || 0).toLocaleString()} mi`;
 
     const advChip = document.getElementById('cardDeductionAdvantageChip');
     if (advChip) advChip.textContent = `+ $${advantageOverGas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} over gas`;
 
     // Comparison Bar Math
     const totalBasis = totalDeduction + totalGas;
-    const deductionPct = totalBasis > 0 ? (totalDeduction / totalBasis) * 100 : 76.3;
-    const gasPct = totalBasis > 0 ? (totalGas / totalBasis) * 100 : 23.7;
+    const deductionPct = totalBasis > 0 ? (totalDeduction / totalBasis) * 100 : 50;
+    const gasPct = totalBasis > 0 ? (totalGas / totalBasis) * 100 : 50;
 
     const compSegmentDeduction = document.getElementById('compSegmentDeduction');
     const compSegmentGas = document.getElementById('compSegmentGas');
@@ -788,75 +1043,201 @@ function renderDeductionsIntelligence(totalMiles, totalGas, totalDeliveries) {
     if (compSegmentGas) compSegmentGas.style.width = `${gasPct.toFixed(1)}%`;
 
     const compDeductionText = document.getElementById('compDeductionText');
-    if (compDeductionText) compDeductionText.textContent = `$${totalDeduction.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${deductionPct.toFixed(1)}%)`;
+    if (compDeductionText) compDeductionText.textContent = `${fmtMoneyVal(totalDeduction)} (${deductionPct.toFixed(1)}%)`;
 
     const compGasText = document.getElementById('compGasText');
-    if (compGasText) compGasText.textContent = `$${totalGas.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${gasPct.toFixed(1)}%)`;
+    if (compGasText) compGasText.textContent = `${fmtMoneyVal(totalGas)} (${gasPct.toFixed(1)}%)`;
+
+    // Schedule C Net & Q1-Q4 1040-ES Panel
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('taxGrossIncome', fmtMoneyVal(fin.totalEarnings));
+    setT('taxMileageWriteOff', fin.irsDeduction > 0 ? `-${fmtMoneyVal(fin.irsDeduction)}` : fmtMoneyVal(0));
+    setT('taxGearDeduction', fin.gearTotal > 0 ? `-${fmtMoneyVal(fin.gearTotal)}` : fmtMoneyVal(0));
+    setT('taxScheduleCNet', fmtMoneyVal(fin.scheduleCNet));
+    setT('taxEstimatedOwed', fmtMoneyVal(fin.estTaxReserve));
+    setT('taxOverpaySaved', `+${fmtMoneyVal(fin.taxOverpaySaved)}`);
+
+    const verdictEl = document.getElementById('taxActualVsStandardVerdict');
+    if (verdictEl) {
+        const diff = fin.irsDeduction - fin.actualVehicleExpense;
+        if (diff >= 0) {
+            verdictEl.textContent = `🏆 Standard Mileage wins by +${fmtMoneyVal(diff)} over Actual Vehicle Expenses (Gas + Maint: ${fmtMoneyVal(fin.actualVehicleExpense)})`;
+        } else {
+            verdictEl.textContent = `🔧 Actual Vehicle Expenses (${fmtMoneyVal(fin.actualVehicleExpense)}) exceed Standard Mileage by +${fmtMoneyVal(Math.abs(diff))}`;
+        }
+    }
+
+    const qGrid = document.getElementById('quarterlyTaxGrid');
+    if (qGrid) {
+        const targetYear = currentVaultYear === 'all' ? new Date().getFullYear() : Number(currentVaultYear);
+        const qShare = fin.estTaxReserve / 4;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const quarters = [
+            { id: 'Q1', label: 'Q1 (Jan–Mar)', dueLabel: `Apr 15, ${targetYear}`, dueDate: new Date(targetYear, 3, 15) },
+            { id: 'Q2', label: 'Q2 (Apr–May)', dueLabel: `Jun 15, ${targetYear}`, dueDate: new Date(targetYear, 5, 15) },
+            { id: 'Q3', label: 'Q3 (Jun–Aug)', dueLabel: `Sep 15, ${targetYear}`, dueDate: new Date(targetYear, 8, 15) },
+            { id: 'Q4', label: 'Q4 (Sep–Dec)', dueLabel: `Jan 15, ${targetYear + 1}`, dueDate: new Date(targetYear + 1, 0, 15) }
+        ];
+        qGrid.innerHTML = quarters.map(q => {
+            const diffDays = Math.ceil((q.dueDate.getTime() - today.getTime()) / 86400000);
+            let statusCls = 'upcoming';
+            let statusTxt = `Due in ${diffDays}d`;
+            if (diffDays < 0) {
+                statusCls = 'passed';
+                statusTxt = `Passed ${Math.abs(diffDays)}d ago`;
+            } else if (diffDays === 0) {
+                statusCls = 'urgent';
+                statusTxt = 'Due Today';
+            } else if (diffDays <= 30) {
+                statusCls = 'urgent';
+                statusTxt = `Due in ${diffDays}d`;
+            }
+            return `
+                <div class="quarterly-tax-card ${statusCls}">
+                    <div class="qt-top">
+                        <span class="qt-badge">${escapeHtml(q.id)}</span>
+                        <span class="qt-countdown">${escapeHtml(statusTxt)}</span>
+                    </div>
+                    <div class="qt-amount">${fmtMoneyVal(qShare)}</div>
+                    <div class="qt-meta">${escapeHtml(q.label)} • Due ${escapeHtml(q.dueLabel)}</div>
+                </div>
+            `;
+        }).join('');
+    }
+}
+
+function renderVehicleMpgIntelligence(scopedGas, totalMiles, totalGas) {
+    const gasList = Array.isArray(scopedGas) ? scopedGas : [];
+    const totalGallons = gasList.reduce((sum, g) => sum + (Number(g.gallons) || 0), 0);
+    const avgMpg = (totalGallons > 0 && totalMiles > 0) ? (totalMiles / totalGallons) : 0;
+    const fuelCostPerMile = totalMiles > 0 ? (totalGas / totalMiles) : 0;
+    const avgPricePerGal = totalGallons > 0 ? (totalGas / totalGallons) : 0;
+
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('mpgAvgValue', avgMpg > 0 ? `${avgMpg.toFixed(1)} MPG` : '--');
+    setT('fuelCostPerMileVal', totalMiles > 0 ? `$${fuelCostPerMile.toFixed(3)} / mi` : '--');
+    setT('avgPricePerGallonVal', avgPricePerGal > 0 ? `$${avgPricePerGal.toFixed(3)} / gal` : '--');
+    setT('totalGallonsVal', `${totalGallons.toFixed(2)} gal`);
+
+    const stationEl = document.getElementById('stationPriceComparisonList');
+    if (!stationEl) return;
+
+    const stationMap = {};
+    gasList.forEach(g => {
+        const rawName = String(g.station || '').trim();
+        if (!rawName) return;
+        const key = rawName.toLowerCase();
+        if (!stationMap[key]) {
+            stationMap[key] = { name: rawName, totalCost: 0, totalGallons: 0, priceSum: 0, priceCount: 0, fills: 0 };
+        }
+        stationMap[key].totalCost += Number(g.total || 0);
+        stationMap[key].totalGallons += Number(g.gallons || 0);
+        if (Number(g.price || 0) > 0) {
+            stationMap[key].priceSum += Number(g.price);
+            stationMap[key].priceCount++;
+        }
+        stationMap[key].fills++;
+    });
+
+    const ranked = Object.values(stationMap).map(st => {
+        const avgP = st.totalGallons > 0
+            ? (st.totalCost / st.totalGallons)
+            : (st.priceCount > 0 ? (st.priceSum / st.priceCount) : 0);
+        return { ...st, avgPrice: avgP };
+    }).filter(st => st.avgPrice > 0).sort((a, b) => a.avgPrice - b.avgPrice);
+
+    if (ranked.length === 0) {
+        stationEl.innerHTML = `<div class="station-empty-note">Log gas fill-ups with station &amp; gallons to compare fuel prices here.</div>`;
+        return;
+    }
+
+    const cheapest = ranked[0].avgPrice;
+    stationEl.innerHTML = ranked.map((st, idx) => {
+        const delta = st.avgPrice - cheapest;
+        const rankBadge = idx === 0
+            ? `<span class="station-best-tag">🏆 Cheapest</span>`
+            : `<span class="station-delta-tag">+$${delta.toFixed(3)}/gal</span>`;
+        return `
+            <div class="station-comp-row ${idx === 0 ? 'cheapest' : ''}">
+                <div class="station-comp-left">
+                    <span class="station-rank">#${idx + 1}</span>
+                    <span class="station-name">${escapeHtml(st.name)}</span>
+                    ${rankBadge}
+                </div>
+                <div class="station-comp-right">
+                    <span class="station-price">$${st.avgPrice.toFixed(3)}/gal</span>
+                    <span class="station-meta">${st.fills} fill${st.fills === 1 ? '' : 's'} • ${fmtMoneyVal(st.totalCost)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
 }
 
 /* ==========================================================================
    ITEMIZED GEAR, SUPPLIES & VEHICLE UPKEEP LEDGER RENDERER
    ========================================================================== */
-function renderLedgerItemList(containerId, items, defaultIcon, emptyMessage = 'items') {
+function renderLedgerItemList(containerId, entries, defaultIcon, emptyMessage = 'items') {
     const container = document.getElementById(containerId);
     if (!container) return;
     container.innerHTML = '';
 
-    if (!items || items.length === 0) {
+    if (!entries || entries.length === 0) {
         container.innerHTML = `
             <div class="ledger-empty-state">
-                <span class="empty-icon">${defaultIcon}</span>
+                <span class="empty-icon">${escapeHtml(defaultIcon)}</span>
                 <div class="empty-text">
-                    <strong>No ${emptyMessage} logged yet</strong>
-                    <p>Add rows in your Google Sheet's <strong>Expenses</strong> tab to see them appear here in real time.</p>
+                    <strong>No ${escapeHtml(emptyMessage)} logged yet</strong>
+                    <p>Use <strong>＋ End-of-Shift Log</strong> (Admin) to record expenses and see them appear here in real time.</p>
                 </div>
             </div>
         `;
         return;
     }
 
-    items.forEach(item => {
+    const isAdmin = isAdminUiUnlocked();
+    entries.forEach(entry => {
+        const item = entry && entry.item ? entry.item : entry;
+        const origIdx = entry && entry.origIdx !== undefined ? entry.origIdx : -1;
         const row = document.createElement('div');
         row.className = 'ledger-item-row';
+        const adminActionsHtml = isAdmin && origIdx >= 0 ? `
+            <div class="crud-row-actions">
+                <button type="button" class="btn-shift-edit btn-crud-mini" data-action="edit-expense" data-exp-idx="${origIdx}" title="Edit Expense" aria-label="Edit Expense">✏️</button>
+                <button type="button" class="btn-shift-delete btn-crud-mini" data-action="delete-expense" data-exp-idx="${origIdx}" title="Delete Expense" aria-label="Delete Expense">🗑️</button>
+            </div>
+        ` : '';
         row.innerHTML = `
             <div class="ledger-item-left">
-                <span class="ledger-item-icon">${item.icon || defaultIcon}</span>
+                <span class="ledger-item-icon">${escapeHtml(item.icon || defaultIcon)}</span>
                 <div class="ledger-item-info">
                     <span class="ledger-item-name">${escapeHtml(item.name || 'Expense Item')}</span>
                     <span class="ledger-item-desc">${escapeHtml(item.desc || '')}</span>
                 </div>
             </div>
-            <span class="ledger-item-cost">$${parseFloat(item.cost || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <div class="ledger-item-right">
+                <span class="ledger-item-cost">$${parseFloat(item.cost || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                ${adminActionsHtml}
+            </div>
         `;
         container.appendChild(row);
     });
 }
 
-function renderItemizedLedger(totalEarnings, totalGas) {
+function renderItemizedLedger(totalEarnings, totalGas, finSummary) {
     cachedSummaryEarnings = totalEarnings;
     cachedSummaryGas = totalGas;
 
-    let gearItems = [];
-    let maintItems = [];
-
-    if (Array.isArray(liveExpensesData)) {
-        gearItems = liveExpensesData.filter(i => {
-            const c = (i.category || '').toLowerCase();
-            return c.includes('gear') || c.includes('suppl') || (!c.includes('maint') && !c.includes('repair') && !c.includes('vehic') && !c.includes('tire') && !c.includes('oil') && !c.includes('brake'));
-        });
-        maintItems = liveExpensesData.filter(i => {
-            const c = (i.category || '').toLowerCase();
-            return c.includes('maint') || c.includes('repair') || c.includes('vehic') || c.includes('auto') || c.includes('tire') || c.includes('oil') || c.includes('brake');
-        });
-    }
+    const { gearItems, maintItems } = partitionExpensesList(liveExpensesData);
 
     renderLedgerItemList('gearItemsList', gearItems, '🎒', 'gear or delivery supplies');
     renderLedgerItemList('maintItemsList', maintItems, '🛞', 'maintenance or upkeep expenses');
 
-    const gearSubtotal = gearItems.reduce((sum, item) => sum + (parseFloat(item.cost) || 0), 0);
-    const maintSubtotal = maintItems.reduce((sum, item) => sum + (parseFloat(item.cost) || 0), 0);
+    const fin = finSummary || lastFinancialSummary || computeFinancialSummary({ totalEarnings, totalGas, totalMiles: 0 });
+    const gearSubtotal = gearItems.reduce((sum, e) => sum + (parseFloat(e.item.cost) || 0), 0);
+    const maintSubtotal = maintItems.reduce((sum, e) => sum + (parseFloat(e.item.cost) || 0), 0);
     const totalUpkeep = gearSubtotal + maintSubtotal;
-    const trueNetProfit = Math.max(0, totalEarnings - totalGas - totalUpkeep);
+    const trueNetProfit = fin.trueNetKeep;
     const netMarginPct = totalEarnings > 0 ? ((trueNetProfit / totalEarnings) * 100) : 0;
 
     // Subtotal Badges
@@ -873,7 +1254,7 @@ function renderItemizedLedger(totalEarnings, totalGas) {
 
     const netMarginSub = document.getElementById('ledgerNetMarginSub');
     if (netMarginSub) {
-        netMarginSub.textContent = `${netMarginPct.toFixed(1)}% Net Margin of Gross ($${totalEarnings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+        netMarginSub.textContent = `${netMarginPct.toFixed(1)}% True Net Keep after Gas, Upkeep & Est. Tax (${fmtMoneyVal(fin.estTaxReserve)})`;
     }
 }
 
@@ -944,9 +1325,8 @@ function renderRatings(headers, values, liveTotalDeliveries = 0) {
     
     if (!headers || !values) return;
 
-    // Align headers and values if header row has an empty leading Column A cell (e.g. ["", "LifeTime Deliveries", ...] vs ["1318", "5", ...])
-    const cleanHeaders = headers.map(h => (h || '').trim()).filter(h => h !== '');
-    const cleanValues = values.map(v => (v || '').trim()).filter(v => v !== '');
+    const cleanHeaders = (headers || []).map(h => (h || '').trim()).filter(h => h !== '');
+    const cleanValues = (values || []).map(v => (v || '').trim()).filter(v => v !== '');
 
     const map = {};
     for (let i = 0; i < cleanHeaders.length; i++) {
@@ -955,16 +1335,12 @@ function renderRatings(headers, values, liveTotalDeliveries = 0) {
         }
     }
 
-    let lifetimeNum = parseInt(String(map['lifetime deliveries'] || map['lifetime'] || '1349').replace(/[^0-9]/g, ''), 10) || 1349;
-    // Also incorporate live Vault ratings or newly added shift deliveries beyond baseline 1224 (1,224 + 125 prior lifetime = 1,349)
+    let lifetimeNum = parseInt(String(map['lifetime deliveries'] || map['lifetime'] || '0').replace(/[^0-9]/g, ''), 10) || 0;
     if (liveVaultData && liveVaultData.ratings && Number(liveVaultData.ratings.lifetime) > lifetimeNum) {
         lifetimeNum = Number(liveVaultData.ratings.lifetime);
     }
-    if (liveTotalDeliveries >= 1224) {
-        const expectedMinLifetime = 125 + liveTotalDeliveries;
-        if (expectedMinLifetime > lifetimeNum) {
-            lifetimeNum = expectedMinLifetime;
-        }
+    if (Number(liveTotalDeliveries || 0) > lifetimeNum) {
+        lifetimeNum = Number(liveTotalDeliveries);
     }
 
     const lifetimeFormatted = lifetimeNum.toLocaleString('en-US');
@@ -979,15 +1355,15 @@ function renderRatings(headers, values, liveTotalDeliveries = 0) {
     if (overallRatingEl) overallRatingEl.textContent = `${String(overallRating).replace(/%/g, '')}%`;
     if (lifetimeEl) lifetimeEl.textContent = lifetimeFormatted;
 
-    const fiveStars = parseInt(map['5 stars'] || '0') || 100;
-    const fourStars = parseInt(map['4 stars'] || '0') || 0;
-    const threeStars = parseInt(map['3 stars'] || '0') || 0;
-    const twoStars = parseInt(map['2 stars'] || '0') || 0;
-    const oneStar = parseInt(map["1 star's"] || map['1 star'] || '0') || 0;
+    const fiveStars = parseInt(map['5 stars'] || '0', 10) || 0;
+    const fourStars = parseInt(map['4 stars'] || '0', 10) || 0;
+    const threeStars = parseInt(map['3 stars'] || '0', 10) || 0;
+    const twoStars = parseInt(map['2 stars'] || '0', 10) || 0;
+    const oneStar = parseInt(map["1 star's"] || map['1 star'] || '0', 10) || 0;
 
     latestRatingsState.lifetime = lifetimeNum;
     latestRatingsState.customerRating = parseFloat(customerRating) || 5.0;
-    latestRatingsState.overallRating = parseInt(String(overallRating).replace(/[^0-9]/g, '')) || 100;
+    latestRatingsState.overallRating = parseInt(String(overallRating).replace(/[^0-9]/g, ''), 10) || 100;
     latestRatingsState.stars5 = fiveStars;
     latestRatingsState.stars4 = fourStars;
     latestRatingsState.stars3 = threeStars;
@@ -1007,11 +1383,11 @@ function renderRatings(headers, values, liveTotalDeliveries = 0) {
     if (starContainer) {
         starContainer.innerHTML = starsData.map(s => `
             <div class="star-bar-row">
-                <span class="star-label">${s.label}</span>
+                <span class="star-label">${escapeHtml(s.label)}</span>
                 <div class="star-track">
-                    <div class="star-fill" style="width: ${s.pct}%;"></div>
+                    <div class="star-fill" style="width: ${Math.max(0, Math.min(100, Number(s.pct) || 0))}%;"></div>
                 </div>
-                <span class="star-num">${s.count}</span>
+                <span class="star-num">${Number(s.count || 0)}</span>
             </div>
         `).join('');
     }
@@ -1044,7 +1420,7 @@ function renderFeedback(headers, values) {
 
         const title = formatTitle(rawTitle);
         const lower = title.toLowerCase();
-        const numVal = parseInt(val.replace(/[^0-9]/g, '')) || 0;
+        const numVal = parseInt(val.replace(/[^0-9]/g, ''), 10) || 0;
         
         let icon = '⭐';
         if (lower.includes('communication')) { icon = '💬'; latestRatingsState.communication = numVal; }
@@ -1057,9 +1433,9 @@ function renderFeedback(headers, values) {
             <div class="feedback-chip">
                 <div class="feedback-left">
                     <span class="feedback-icon">${icon}</span>
-                    <span class="feedback-name">${title}</span>
+                    <span class="feedback-name">${escapeHtml(title)}</span>
                 </div>
-                <span class="feedback-count-badge">${val}</span>
+                <span class="feedback-count-badge">${escapeHtml(val)}</span>
             </div>
         `;
     }
@@ -1111,8 +1487,13 @@ function switchMonthlyViewMode(mode) {
     if (spotWrap) spotWrap.style.display = currentMonthlyViewMode === 'spotlight' ? 'flex' : 'none';
     if (tblWrap) tblWrap.style.display = currentMonthlyViewMode === 'table' ? '' : 'none';
     if (cardsEl) cardsEl.style.display = currentMonthlyViewMode === 'cards' ? 'grid' : 'none';
+
+    // Lazy rendering: build ONLY the newly active view!
     if (currentMonthlyViewMode === 'spotlight') {
         renderMonthlySpotlight();
+    } else if (currentMonthlyViewMode === 'table') {
+        if (lastRenderedMonthlyRows.length > 0) renderMonthlyTableDom(lastRenderedMonthlyRows);
+        if (lastRenderedTotalInfo) renderTotalRowDom();
     } else if (currentMonthlyViewMode === 'cards' && lastRenderedMonthlyRows.length > 0) {
         renderMonthlyCards(lastRenderedMonthlyRows);
     }
@@ -1193,10 +1574,11 @@ function renderMonthlySpotlight() {
 
     if (currentSpotlightMonth === 'ALL_TOTAL' && lastRenderedTotalInfo && lastRenderedTotalInfo.row) {
         const tr = lastRenderedTotalInfo.row;
-        const milesTotal = lastRenderedTotalInfo.totalMiles || parseMoneyVal(tr[3]) || 0;
-        const grossNum = parseMoneyVal(tr[9]);
-        const taxNum = parseMoneyVal(tr[8]);
-        const gasNum = parseMoneyVal(tr[13]);
+        const fin = lastRenderedTotalInfo.finSummary || lastFinancialSummary || computeFinancialSummary({
+            totalEarnings: parseMoneyVal(tr[9]),
+            totalGas: parseMoneyVal(tr[13]),
+            totalMiles: lastRenderedTotalInfo.totalMiles || parseMoneyVal(tr[3]) || 0
+        });
         const delivNum = Math.round(parseMoneyVal(tr[4]));
         const noTipNum = Math.round(parseMoneyVal(tr[11]));
         const tippedNum = Math.max(0, delivNum - noTipNum);
@@ -1204,17 +1586,22 @@ function renderMonthlySpotlight() {
         const tipsComb = parseMoneyVal(tr[6]) + parseMoneyVal(tr[7]);
 
         const allVaultShifts = Array.isArray(liveVaultData && liveVaultData.shifts) ? liveVaultData.shifts : [];
-        const scopedVaultShifts = (typeof currentSelectedYear !== 'undefined' && currentSelectedYear && currentSelectedYear !== 'ALL')
-            ? allVaultShifts.filter(s => String(s.year || '') === String(currentSelectedYear))
+        const scopedVaultShifts = (currentVaultYear && currentVaultYear !== 'all')
+            ? allVaultShifts.filter(s => Number(s.year) === Number(currentVaultYear))
             : allVaultShifts;
+
+        const rateDisplay = currentVaultYear === 'all'
+            ? `${formatIrsRateShort(fin.effectiveRate)}/mi (weighted)`
+            : `${formatIrsRateShort(getIrsMileageRate(currentVaultYear))}/mi`;
 
         vm = {
             gross: tr[9] || '$0.00',
-            net: fmtMoneyVal(grossNum - taxNum - gasNum),
+            net: fmtMoneyVal(fin.trueNetKeep),
             hourly: tr[10] || '$0.00',
             actHrs: tr[2] || '0:00',
             dashHrs: tr[1] || '0:00',
-            irs: fmtMoneyVal(milesTotal * IRS_MILEAGE_RATE),
+            irs: fmtMoneyVal(fin.irsDeduction),
+            irsRateSub: `${tr[3] || '0'} miles @ ${rateDisplay}`,
             miles: tr[3] || '0',
             deliv: delivNum.toLocaleString('en-US'),
             tipped: `${tippedNum.toLocaleString('en-US')} (${pctTipped}%)`,
@@ -1224,30 +1611,38 @@ function renderMonthlySpotlight() {
             cash: tr[7] || '$0.00',
             offAppItems: aggregateOffAppTipsFromShifts(scopedVaultShifts),
             tipsComb: fmtMoneyVal(tipsComb),
-            tax: tr[8] || '$0.00',
+            tax: fmtMoneyVal(fin.estTaxReserve),
             gas: tr[13] || '$0.00'
         };
         badgesHtml = `<span class="badge-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">${pool.length} Active Months</span><span class="mcell-rate-pill">${escapeHtml(vm.hourly)}/hr</span>`;
-        logsHtml = `<div class="ms-total-hint-banner">Select any individual month from the dropdown above to inspect or ✏️ edit its Shift &amp; Gas logs.</div>`;
+        logsHtml = `<div class="ms-total-hint-banner">Select any individual month from the dropdown above to inspect its Shift &amp; Gas logs.</div>`;
     } else {
         const r = pool.find(x => x.month === currentSpotlightMonth) || pool[pool.length - 1];
         if (!r) return;
         const { shifts } = getVaultRecordsForMonth(r.month);
-        const taxNum = parseMoneyVal(r.taxes);
-        const gasNum = r.gasNum !== undefined ? r.gasNum : parseMoneyVal(r.gas);
+        const mFin = computeFinancialSummary({
+            totalEarnings: r.totalPayNum || 0,
+            totalGas: r.gasNum !== undefined ? r.gasNum : parseMoneyVal(r.gas),
+            totalMiles: r.milesNum || 0,
+            shifts,
+            year: currentVaultYear,
+            includeExpenses: false
+        });
         const delivNum = Number(r.deliveries || 0);
         const noTipNum = Number(r.noTipCount !== undefined ? r.noTipCount : parseMoneyVal(r.noTipping));
         const tippedNum = Math.max(0, delivNum - noTipNum);
         const pctTipped = delivNum > 0 ? ((tippedNum / delivNum) * 100).toFixed(1) : '0.0';
         const tipsComb = parseMoneyVal(r.tips) + parseMoneyVal(r.cashTips);
+        const rateDisplay = `${formatIrsRateShort(mFin.effectiveRate)}/mi`;
 
         vm = {
             gross: r.totalPay,
-            net: fmtMoneyVal((r.totalPayNum || 0) - taxNum - gasNum),
+            net: fmtMoneyVal(r.netKeepNum !== undefined ? r.netKeepNum : mFin.trueNetKeep),
             hourly: r.hourlyRate,
             actHrs: r.activeHours,
             dashHrs: r.hours,
-            irs: fmtMoneyVal((r.milesNum || 0) * IRS_MILEAGE_RATE),
+            irs: fmtMoneyVal(r.irsDeductionNum !== undefined ? r.irsDeductionNum : mFin.irsDeduction),
+            irsRateSub: `${r.miles} miles @ ${rateDisplay}`,
             miles: r.miles,
             deliv: delivNum.toLocaleString('en-US'),
             tipped: `${tippedNum.toLocaleString('en-US')} (${pctTipped}%)`,
@@ -1257,7 +1652,7 @@ function renderMonthlySpotlight() {
             cash: r.cashTips,
             offAppItems: aggregateOffAppTipsFromShifts(shifts),
             tipsComb: fmtMoneyVal(tipsComb),
-            tax: r.taxes,
+            tax: fmtMoneyVal(r.taxesNum !== undefined ? r.taxesNum : mFin.estTaxReserve),
             gas: r.gas
         };
 
@@ -1279,19 +1674,19 @@ function renderMonthlySpotlight() {
                 <span class="ms-hero-sub">Base ${escapeHtml(vm.base)} + Tips ${escapeHtml(vm.tipsComb)}</span>
             </div>
             <div class="ms-hero-card">
-                <span class="ms-hero-label">🏦 Net Take-Home</span>
+                <span class="ms-hero-label">🏦 True Net Keep</span>
                 <span class="ms-hero-val">${escapeHtml(vm.net)}</span>
-                <span class="ms-hero-sub">After ${escapeHtml(vm.tax)} tax &amp; ${escapeHtml(vm.gas)} gas</span>
+                <span class="ms-hero-sub">After ${escapeHtml(vm.tax)} est. tax &amp; ${escapeHtml(vm.gas)} gas</span>
             </div>
             <div class="ms-hero-card accent-cyan">
-                <span class="ms-hero-label">⚡ Hourly Rate</span>
+                <span class="ms-hero-label">⚡ Active Hourly Rate</span>
                 <span class="ms-hero-val cyan">${escapeHtml(vm.hourly)} / hr</span>
                 <span class="ms-hero-sub">${escapeHtml(vm.actHrs)} active (${escapeHtml(vm.dashHrs)} dash)</span>
             </div>
             <div class="ms-hero-card accent-purple">
                 <span class="ms-hero-label">🛡️ IRS Mileage Write-Off</span>
                 <span class="ms-hero-val purple">${escapeHtml(vm.irs)}</span>
-                <span class="ms-hero-sub">${escapeHtml(vm.miles)} miles @ $0.67/mi</span>
+                <span class="ms-hero-sub">${escapeHtml(vm.irsRateSub)}</span>
             </div>
         </div>
         <div class="ms-detail-grid">
@@ -1309,10 +1704,10 @@ function renderMonthlySpotlight() {
                 ${vm.offAppItems && vm.offAppItems.length > 0 ? `<div class="ms-offapp-breakdown">${renderOffAppPillsHtml(vm.offAppItems)}</div>` : ''}
             </div>
             <div class="ms-detail-card">
-                <div class="ms-detail-title">⛽ Taxes &amp; Fuel Costs</div>
-                <div class="ms-kv-row"><span class="ms-kv-label">30% Tax Set-Aside</span><span class="ms-kv-val">${escapeHtml(vm.tax)}</span></div>
+                <div class="ms-detail-title">⛽ Schedule C Tax &amp; Fuel</div>
+                <div class="ms-kv-row"><span class="ms-kv-label">Est. Tax Reserve</span><span class="ms-kv-val">${escapeHtml(vm.tax)}</span></div>
                 <div class="ms-kv-row"><span class="ms-kv-label">Gas Fill-Ups Total</span><span class="ms-kv-val gas-val">${escapeHtml(vm.gas)}</span></div>
-                <div class="ms-kv-row"><span class="ms-kv-label">Net Take-Home</span><span class="ms-kv-val positive-val">${escapeHtml(vm.net)}</span></div>
+                <div class="ms-kv-row"><span class="ms-kv-label">True Net Keep</span><span class="ms-kv-val positive-val">${escapeHtml(vm.net)}</span></div>
             </div>
         </div>
         ${logsHtml}
@@ -1336,6 +1731,8 @@ function toggleMonthDrilldown(monthName) {
 
 function buildDrilldownInnerHtml(monthName) {
     const { shifts, gas } = getVaultRecordsForMonth(monthName);
+    const isAdmin = isAdminUiUnlocked();
+    const allGasArr = Array.isArray(liveVaultData.gas) ? liveVaultData.gas : [];
 
     let shiftsHtml = '';
     if (shifts.length === 0) {
@@ -1352,7 +1749,7 @@ function buildDrilldownInnerHtml(monthName) {
                             <th>Base &amp; Tips</th>
                             <th>Reimb. &amp; Notes</th>
                             <th>Total &amp; Rate</th>
-                            <th>Action</th>
+                            ${isAdmin ? '<th>Action</th>' : ''}
                         </tr>
                     </thead>
                     <tbody>
@@ -1365,11 +1762,21 @@ function buildDrilldownInnerHtml(monthName) {
                             const sStart = escapeHtml(s.start || '');
                             const offAppItems = parseOffAppTipsFromShift(s);
                             const offAppPills = renderOffAppPillsHtml(offAppItems);
+                            const chkHtml = isAdmin
+                                ? `<input type="checkbox" class="shift-merge-chk" data-month="${escapeHtml(monthName)}" data-shift-id="${sId}" data-shift-start="${sStart}" aria-label="Select shift to merge">`
+                                : '';
+                            const actionTd = isAdmin ? `
+                                <td>
+                                    <div class="crud-action-cluster">
+                                        <button type="button" class="btn-shift-edit btn-shift-edit-sm" data-action="edit-shift" data-shift-id="${sId}" data-shift-start="${sStart}" title="Edit Shift &amp; Reimbursements">✏️ Edit</button>
+                                        <button type="button" class="btn-shift-delete btn-crud-mini" data-action="delete-shift" data-shift-id="${sId}" data-shift-start="${sStart}" title="Delete Shift" aria-label="Delete Shift">🗑️</button>
+                                    </div>
+                                </td>` : '';
                             return `
                                 <tr>
                                     <td>
                                         <div class="shift-select-cell">
-                                            <input type="checkbox" class="shift-merge-chk" data-month="${escapeHtml(monthName)}" data-shift-id="${sId}" data-shift-start="${sStart}" aria-label="Select shift to merge" onchange="onShiftMergeCheckboxChange('${escapeHtml(monthName)}', this)">
+                                            ${chkHtml}
                                             <div class="mcell-stack">
                                                 <span class="mcell-primary">${escapeHtml(s.start)}</span>
                                                 <span class="mcell-sub">→ ${escapeHtml(s.end)}</span>
@@ -1385,7 +1792,7 @@ function buildDrilldownInnerHtml(monthName) {
                                     <td>
                                         <div class="mcell-stack">
                                             <span class="mcell-primary">${Number(s.miles || 0).toFixed(1)} mi</span>
-                                            <span class="mcell-sub">${s.deliveries} ord • ${Number(s.noTips || 0)} no-tip</span>
+                                            <span class="mcell-sub">${Number(s.deliveries || 0)} ord • ${Number(s.noTips || 0)} no-tip</span>
                                         </div>
                                     </td>
                                     <td>
@@ -1407,9 +1814,7 @@ function buildDrilldownInnerHtml(monthName) {
                                             <span class="mcell-sub" style="color:#38bdf8;">$${Number(s.hourlyRate || 0).toFixed(2)}/hr • Tax $${Number(s.taxes || 0).toFixed(2)}</span>
                                         </div>
                                     </td>
-                                    <td>
-                                        <button type="button" class="btn-shift-edit btn-shift-edit-sm" onclick="openEditShiftModal('${sId}', '${sStart}')" title="Edit Shift & Reimbursements">✏️ Edit</button>
-                                    </td>
+                                    ${actionTd}
                                 </tr>
                             `;
                         }).join('')}
@@ -1432,22 +1837,38 @@ function buildDrilldownInnerHtml(monthName) {
                             <th>Station</th>
                             <th>$/Gal &amp; Gal</th>
                             <th>Total $</th>
+                            ${isAdmin ? '<th>Action</th>' : ''}
                         </tr>
                     </thead>
                     <tbody>
-                        ${gas.map(g => `
-                            <tr>
-                                <td>${escapeHtml(g.date)}</td>
-                                <td><strong>${escapeHtml(g.station)}</strong></td>
-                                <td>$${Number(g.price || 0).toFixed(2)} • ${Number(g.gallons || 0).toFixed(3)} gal</td>
-                                <td class="gas-val"><strong>$${Number(g.total || 0).toFixed(2)}</strong></td>
-                            </tr>
-                        `).join('')}
+                        ${gas.map(g => {
+                            const gIdx = allGasArr.indexOf(g);
+                            const gasActionTd = isAdmin ? `
+                                <td>
+                                    <div class="crud-action-cluster">
+                                        <button type="button" class="btn-shift-edit btn-crud-mini" data-action="edit-gas" data-gas-idx="${gIdx}" title="Edit Gas Fill-Up" aria-label="Edit Gas">✏️</button>
+                                        <button type="button" class="btn-shift-delete btn-crud-mini" data-action="delete-gas" data-gas-idx="${gIdx}" title="Delete Gas Fill-Up" aria-label="Delete Gas">🗑️</button>
+                                    </div>
+                                </td>` : '';
+                            return `
+                                <tr>
+                                    <td>${escapeHtml(g.date)}</td>
+                                    <td><strong>${escapeHtml(g.station)}</strong></td>
+                                    <td>$${Number(g.price || 0).toFixed(2)} • ${Number(g.gallons || 0).toFixed(3)} gal</td>
+                                    <td class="gas-val"><strong>$${Number(g.total || 0).toFixed(2)}</strong></td>
+                                    ${gasActionTd}
+                                </tr>
+                            `;
+                        }).join('')}
                     </tbody>
                 </table>
             </div>
         `;
     }
+
+    const mergeBtnHtml = isAdmin
+        ? `<button type="button" id="mergeShiftsBtn-${escapeHtml(monthName)}" class="btn-merge-shifts" style="display: none;" data-action="merge-shifts" data-month="${escapeHtml(monthName)}">🔀 Merge Selected (0)</button>`
+        : '';
 
     return { shiftsCount: shifts.length, gasCount: gas.length, html: `
         <div class="drilldown-drawer-grid">
@@ -1455,7 +1876,7 @@ function buildDrilldownInnerHtml(monthName) {
                 <div class="drilldown-subcard-header">
                     <h4>🚗 ${escapeHtml(monthName)} Shift Vault Log</h4>
                     <div class="drilldown-header-actions">
-                        <button type="button" id="mergeShiftsBtn-${escapeHtml(monthName)}" class="btn-merge-shifts" style="display: none;" onclick="openMergeShiftsModal('${escapeHtml(monthName)}')">🔀 Merge Selected (0)</button>
+                        ${mergeBtnHtml}
                         <span class="drilldown-count-pill">${shifts.length} Shifts</span>
                     </div>
                 </div>
@@ -1494,11 +1915,13 @@ function renderMonthlyCards(rows) {
         if (r.hourlyRateNum > maxRate) maxRate = r.hourlyRateNum;
     });
 
+    const activeRate = getIrsMileageRate(currentVaultYear === 'all' ? 2026 : currentVaultYear);
+
     grid.innerHTML = rows.map(r => {
-        const irsVal = fmtMoneyVal((r.milesNum || 0) * IRS_MILEAGE_RATE);
-        const taxNum = parseMoneyVal(r.taxes);
+        const irsVal = fmtMoneyVal(r.irsDeductionNum !== undefined ? r.irsDeductionNum : ((r.milesNum || 0) * activeRate));
+        const taxNum = r.taxesNum !== undefined ? r.taxesNum : parseMoneyVal(r.taxes);
         const gasNum = r.gasNum !== undefined ? r.gasNum : parseMoneyVal(r.gas);
-        const netVal = fmtMoneyVal((r.totalPayNum || 0) - taxNum - gasNum);
+        const netVal = fmtMoneyVal(r.netKeepNum !== undefined ? r.netKeepNum : Math.max(0, (r.totalPayNum || 0) - taxNum - gasNum));
         const { shifts } = getVaultRecordsForMonth(r.month);
 
         let badges = '';
@@ -1517,7 +1940,7 @@ function renderMonthlyCards(rows) {
                 </div>
                 <div class="mbc-hero">
                     <span class="mbc-hero-gross">${escapeHtml(r.totalPay)}</span>
-                    <span class="mbc-hero-net">Net ${netVal}</span>
+                    <span class="mbc-hero-net">Net ${escapeHtml(netVal)}</span>
                 </div>
                 <div class="mbc-grid">
                     <div class="mbc-stat">
@@ -1531,7 +1954,7 @@ function renderMonthlyCards(rows) {
                         <div class="mbc-stat-label">Miles &amp; IRS</div>
                         <div class="mcell-stack">
                             <span class="mcell-primary">${escapeHtml(r.miles)} mi</span>
-                            <span class="mcell-sub deduction-val">${irsVal} IRS</span>
+                            <span class="mcell-sub deduction-val">${escapeHtml(irsVal)} IRS</span>
                         </div>
                     </div>
                     <div class="mbc-stat">
@@ -1549,7 +1972,7 @@ function renderMonthlyCards(rows) {
                         </div>
                     </div>
                     <div class="mbc-stat" style="grid-column: 1 / -1;">
-                        <div class="mbc-stat-label">Taxes &amp; Gas</div>
+                        <div class="mbc-stat-label">Est. Tax &amp; Gas</div>
                         <div style="display:flex;justify-content:space-between;gap:0.5rem;">
                             <span class="mcell-sub">Tax ${escapeHtml(r.taxes)}</span>
                             <span class="mcell-sub gas-val">Gas ${escapeHtml(r.gas)}</span>
@@ -1561,8 +1984,7 @@ function renderMonthlyCards(rows) {
     }).join('');
 }
 
-function renderTable(rows) {
-    lastRenderedMonthlyRows = Array.isArray(rows) ? rows : [];
+function renderMonthlyTableDom(rows) {
     const tbody = document.getElementById('dashTableBody');
     if (!tbody) return;
     let html = '';
@@ -1573,6 +1995,8 @@ function renderTable(rows) {
         if (r.totalPayNum > maxPay) maxPay = r.totalPayNum;
         if (r.hourlyRateNum > maxRate) maxRate = r.hourlyRateNum;
     });
+
+    const activeRate = getIrsMileageRate(currentVaultYear === 'all' ? 2026 : currentVaultYear);
 
     rows.forEach(r => {
         let monthBadge = '';
@@ -1587,18 +2011,18 @@ function renderTable(rows) {
         const { shifts } = getVaultRecordsForMonth(r.month);
         const shiftCountTag = shifts.length > 0 ? `<span class="badge-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">${shifts.length} shifts</span>` : '';
 
-        const irsVal = fmtMoneyVal((r.milesNum || 0) * IRS_MILEAGE_RATE);
-        const taxNum = parseMoneyVal(r.taxes);
+        const irsVal = fmtMoneyVal(r.irsDeductionNum !== undefined ? r.irsDeductionNum : ((r.milesNum || 0) * activeRate));
+        const taxNum = r.taxesNum !== undefined ? r.taxesNum : parseMoneyVal(r.taxes);
         const gasNum = r.gasNum !== undefined ? r.gasNum : parseMoneyVal(r.gas);
-        const netVal = fmtMoneyVal((r.totalPayNum || 0) - taxNum - gasNum);
+        const netVal = fmtMoneyVal(r.netKeepNum !== undefined ? r.netKeepNum : Math.max(0, (r.totalPayNum || 0) - taxNum - gasNum));
 
         html += `
-            <tr class="month-clickable-row ${isExp ? 'expanded' : ''}" data-month="${escapeHtml(r.month)}" onclick="toggleMonthDrilldown('${escapeHtml(r.month)}')">
+            <tr class="month-clickable-row ${isExp ? 'expanded' : ''}" data-action="toggle-month" data-month="${escapeHtml(r.month)}">
                 <td>
                     <div class="mcell-month-wrap">
                         <div class="mcell-month-top">
                             <span class="month-expand-chevron">▶</span>
-                            <strong>${r.month}</strong>
+                            <strong>${escapeHtml(r.month)}</strong>
                             ${shiftCountTag}
                         </div>
                         ${monthBadge ? `<div class="mcell-badges">${monthBadge}</div>` : ''}
@@ -1606,106 +2030,126 @@ function renderTable(rows) {
                 </td>
                 <td>
                     <div class="mcell-stack">
-                        <span class="mcell-primary">${r.activeHours} act</span>
-                        <span class="mcell-sub">${r.hours} dash</span>
+                        <span class="mcell-primary">${escapeHtml(r.activeHours)} act</span>
+                        <span class="mcell-sub">${escapeHtml(r.hours)} dash</span>
                     </div>
                 </td>
                 <td>
                     <div class="mcell-stack">
-                        <span class="mcell-primary">${r.miles} mi</span>
-                        <span class="mcell-sub deduction-val">${irsVal} IRS</span>
+                        <span class="mcell-primary">${escapeHtml(r.miles)} mi</span>
+                        <span class="mcell-sub deduction-val">${escapeHtml(irsVal)} IRS</span>
                     </div>
                 </td>
                 <td>
                     <div class="mcell-stack">
                         <span class="mcell-primary">${Number(r.deliveries || 0).toLocaleString('en-US')} ord</span>
-                        <span class="mcell-sub">${r.noTipping} no-tip (${r.pctNoTipping})</span>
+                        <span class="mcell-sub">${escapeHtml(r.noTipping)} no-tip (${escapeHtml(r.pctNoTipping)})</span>
                     </div>
                 </td>
                 <td>
                     <div class="mcell-stack">
-                        <span class="mcell-primary">Base ${r.basePay}</span>
-                        <span class="mcell-sub positive-val">Tips ${r.tips} • Cash ${r.cashTips}</span>
+                        <span class="mcell-primary">Base ${escapeHtml(r.basePay)}</span>
+                        <span class="mcell-sub positive-val">Tips ${escapeHtml(r.tips)} • Cash ${escapeHtml(r.cashTips)}</span>
                     </div>
                 </td>
                 <td>
                     <div class="mcell-stack">
-                        <span class="mcell-primary">Tax ${r.taxes}</span>
-                        <span class="mcell-sub gas-val">Gas ${r.gas}</span>
+                        <span class="mcell-primary">Tax ${escapeHtml(r.taxes)}</span>
+                        <span class="mcell-sub gas-val">Gas ${escapeHtml(r.gas)}</span>
                     </div>
                 </td>
                 <td>
                     <div class="mcell-stack">
-                        <span class="mcell-primary positive-val">${r.totalPay}</span>
-                        <span class="mcell-sub">Net ${netVal}</span>
+                        <span class="mcell-primary positive-val">${escapeHtml(r.totalPay)}</span>
+                        <span class="mcell-sub">Net ${escapeHtml(netVal)}</span>
                     </div>
                 </td>
-                <td><span class="mcell-rate-pill">${r.hourlyRate}/hr</span></td>
+                <td><span class="mcell-rate-pill">${escapeHtml(r.hourlyRate)}/hr</span></td>
             </tr>
             ${buildDrilldownDrawerHtml(r.month)}
         `;
     });
 
     tbody.innerHTML = html;
-    renderMonthlyCards(lastRenderedMonthlyRows);
-    renderMonthlySpotlight();
 }
 
-function renderTotalRow(row, totalMiles) {
-    lastRenderedTotalInfo = { row, totalMiles };
-    const tfoot = document.getElementById('dashTableFoot');
-    if (!tfoot || !row) return;
+function renderTable(rows) {
+    lastRenderedMonthlyRows = Array.isArray(rows) ? rows : [];
+    // Lazy Monthly Modes: ONLY render the currently active view!
+    if (currentMonthlyViewMode === 'spotlight') {
+        renderMonthlySpotlight();
+    } else if (currentMonthlyViewMode === 'table') {
+        renderMonthlyTableDom(lastRenderedMonthlyRows);
+        if (lastRenderedTotalInfo) renderTotalRowDom();
+    } else if (currentMonthlyViewMode === 'cards') {
+        renderMonthlyCards(lastRenderedMonthlyRows);
+    }
+}
 
-    const milesTotal = totalMiles || parseMoneyVal(row[3]) || 8986;
-    const totalDeductionVal = fmtMoneyVal(milesTotal * IRS_MILEAGE_RATE);
-    const grossNum = parseMoneyVal(row[9]);
-    const taxNum = parseMoneyVal(row[8]);
-    const gasNum = parseMoneyVal(row[13]);
-    const netTotalVal = fmtMoneyVal(grossNum - taxNum - gasNum);
+function renderTotalRowDom() {
+    const tfoot = document.getElementById('dashTableFoot');
+    if (!tfoot || !lastRenderedTotalInfo || !lastRenderedTotalInfo.row) return;
+
+    const { row, totalMiles, finSummary } = lastRenderedTotalInfo;
+    const fin = finSummary || lastFinancialSummary || computeFinancialSummary({
+        totalEarnings: parseMoneyVal(row[9]),
+        totalGas: parseMoneyVal(row[13]),
+        totalMiles: totalMiles || parseMoneyVal(row[3]) || 0
+    });
+    const totalDeductionVal = fmtMoneyVal(fin.irsDeduction);
+    const netTotalVal = fmtMoneyVal(fin.trueNetKeep);
 
     tfoot.innerHTML = `
         <tr>
-            <td><strong>${row[0] || 'Total'}</strong></td>
+            <td><strong>${escapeHtml(row[0] || 'Total')}</strong></td>
             <td>
                 <div class="mcell-stack">
-                    <span class="mcell-primary">${row[2] || '0'} act</span>
-                    <span class="mcell-sub">${row[1] || '0'} dash</span>
+                    <span class="mcell-primary">${escapeHtml(row[2] || '0')} act</span>
+                    <span class="mcell-sub">${escapeHtml(row[1] || '0')} dash</span>
                 </div>
             </td>
             <td>
                 <div class="mcell-stack">
-                    <span class="mcell-primary">${row[3] || '0'} mi</span>
-                    <span class="mcell-sub deduction-val">${totalDeductionVal} IRS</span>
+                    <span class="mcell-primary">${escapeHtml(row[3] || '0')} mi</span>
+                    <span class="mcell-sub deduction-val">${escapeHtml(totalDeductionVal)} IRS</span>
                 </div>
             </td>
             <td>
                 <div class="mcell-stack">
-                    <span class="mcell-primary">${row[4] || '0'} ord</span>
-                    <span class="mcell-sub">${row[11] || '0'} no-tip (${row[12] || '0%'})</span>
+                    <span class="mcell-primary">${escapeHtml(row[4] || '0')} ord</span>
+                    <span class="mcell-sub">${escapeHtml(row[11] || '0')} no-tip (${escapeHtml(row[12] || '0%')})</span>
                 </div>
             </td>
             <td>
                 <div class="mcell-stack">
-                    <span class="mcell-primary">Base ${row[5] || '$0'}</span>
-                    <span class="mcell-sub positive-val">Tips ${row[6] || '$0'} • Cash ${row[7] || '$0'}</span>
+                    <span class="mcell-primary">Base ${escapeHtml(row[5] || '$0')}</span>
+                    <span class="mcell-sub positive-val">Tips ${escapeHtml(row[6] || '$0')} • Cash ${escapeHtml(row[7] || '$0')}</span>
                 </div>
             </td>
             <td>
                 <div class="mcell-stack">
-                    <span class="mcell-primary">Tax ${row[8] || '$0'}</span>
-                    <span class="mcell-sub gas-val">Gas ${row[13] || '$0.00'}</span>
+                    <span class="mcell-primary">Tax ${escapeHtml(row[8] || '$0')}</span>
+                    <span class="mcell-sub gas-val">Gas ${escapeHtml(row[13] || '$0.00')}</span>
                 </div>
             </td>
             <td>
                 <div class="mcell-stack">
-                    <span class="mcell-primary positive-val">${row[9] || '$0'}</span>
-                    <span class="mcell-sub">Net ${netTotalVal}</span>
+                    <span class="mcell-primary positive-val">${escapeHtml(row[9] || '$0')}</span>
+                    <span class="mcell-sub">Net ${escapeHtml(netTotalVal)}</span>
                 </div>
             </td>
-            <td><span class="mcell-rate-pill">${row[10] || '$0'}/hr</span></td>
+            <td><span class="mcell-rate-pill">${escapeHtml(row[10] || '$0')}/hr</span></td>
         </tr>
     `;
-    renderMonthlySpotlight();
+}
+
+function renderTotalRow(row, totalMiles, finSummary) {
+    lastRenderedTotalInfo = { row, totalMiles, finSummary };
+    if (currentMonthlyViewMode === 'table') {
+        renderTotalRowDom();
+    } else if (currentMonthlyViewMode === 'spotlight' && lastRenderedMonthlyRows.length > 0) {
+        renderMonthlySpotlight();
+    }
 }
 
 /* ==========================================================================
@@ -1713,8 +2157,8 @@ function renderTotalRow(row, totalMiles) {
    ========================================================================== */
 function switchChart(type) {
     currentChartType = type;
-    
-    ['line', 'bar', 'tipSplit', 'donut', 'efficiency'].forEach(t => {
+
+    ['line', 'bar', 'tipSplit', 'donut', 'efficiency', 'heatmap'].forEach(t => {
         const btn = document.getElementById('chartBtn' + t.charAt(0).toUpperCase() + t.slice(1));
         if (btn) {
             if (t === type) btn.classList.add('active');
@@ -1729,6 +2173,7 @@ function switchChart(type) {
         else if (type === 'tipSplit') badge.textContent = 'Monthly Tipped vs. No-Tip Deliveries';
         else if (type === 'donut') badge.textContent = 'Revenue & Expense Distribution';
         else if (type === 'efficiency') badge.textContent = 'Earnings Generated Per Mile Driven';
+        else if (type === 'heatmap') badge.textContent = 'Best Days of Week ($/hr)';
     }
 
     if (cachedChartData) {
@@ -1945,7 +2390,7 @@ function renderChart(type = 'line') {
                     cutout: '65%',
                     plugins: {
                         legend: {
-                            position: 'right',
+                            position: window.innerWidth < 768 ? 'bottom' : 'right',
                             labels: { color: '#cbd5e1', font: { family: 'Plus Jakarta Sans', size: 12, weight: '500' }, padding: 14 }
                         },
                         tooltip: {
@@ -2007,6 +2452,62 @@ function renderChart(type = 'line') {
                     }
                 }
             };
+        } else if (type === 'heatmap') {
+            const peakDays = Array.isArray(cachedChartData.peakDays) ? cachedChartData.peakDays : [];
+            const dayLabels = peakDays.length > 0 ? peakDays.map(d => d.label) : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const dayRates = peakDays.length > 0 ? peakDays.map(d => parseFloat(d.rate.toFixed(2))) : [0, 0, 0, 0, 0, 0, 0];
+            const maxDayRate = Math.max(...dayRates, 1);
+            const barColors = dayRates.map(r => {
+                if (r <= 0) return 'rgba(100, 116, 139, 0.35)';
+                const ratio = r / maxDayRate;
+                if (ratio >= 0.85) return 'rgba(16, 185, 129, 0.9)';
+                if (ratio >= 0.65) return 'rgba(56, 189, 248, 0.85)';
+                return 'rgba(251, 146, 60, 0.85)';
+            });
+            chartConfig = {
+                type: 'bar',
+                data: {
+                    labels: dayLabels,
+                    datasets: [{
+                        label: 'Avg Active $/hr',
+                        data: dayRates,
+                        backgroundColor: barColors,
+                        borderColor: '#38bdf8',
+                        borderWidth: 1,
+                        borderRadius: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                            borderColor: 'rgba(16, 185, 129, 0.4)',
+                            borderWidth: 1,
+                            padding: 12,
+                            callbacks: {
+                                label: (ctx) => {
+                                    const d = peakDays[ctx.dataIndex];
+                                    const extra = d ? ` (${d.shifts} shifts • ${fmtMoneyVal(d.earnings)})` : '';
+                                    return ` $${Number(ctx.parsed.y || 0).toFixed(2)}/hr${extra}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                        y: {
+                            ticks: {
+                                color: '#94a3b8',
+                                callback: (v) => '$' + Number(v).toFixed(0) + '/hr'
+                            },
+                            grid: { color: 'rgba(255,255,255,0.04)' }
+                        }
+                    }
+                }
+            };
         }
 
         earningsChartInstance = new Chart(ctx, chartConfig);
@@ -2062,167 +2563,12 @@ function formatHrsMinsFromFloat(hrsFloat) {
 function selectVaultYear(yearVal) {
     currentVaultYear = yearVal === 'all' ? 'all' : Number(yearVal);
     renderVaultYearSelectorPills();
-
-    if (currentVaultYear === 'all' || currentVaultYear === 2026) {
-        if (cachedRawCsvData) {
-            processData(cachedRawCsvData);
-        }
-        return;
-    }
-
-    // Dynamic Future Year Vault Aggregation (e.g., 2027, 2028...)
-    renderVaultYearFromRecords(currentVaultYear);
+    processData(cachedRawCsvData || []);
 }
 
 function renderVaultYearFromRecords(targetYear) {
-    const yearShifts = (liveVaultData.shifts || []).filter(s => Number(s.year) === Number(targetYear));
-    const yearGas = (liveVaultData.gas || []).filter(g => Number(g.year) === Number(targetYear));
-
-    let totalEarnings = 0;
-    let totalDeliveries = 0;
-    let totalGas = 0;
-    let totalBasePay = 0;
-    let totalTips = 0;
-    let totalCashTips = 0;
-    let totalTaxes = 0;
-    let totalMiles = 0;
-    let totalDashHoursNum = 0;
-    let totalActiveHoursNum = 0;
-    let totalNoTipping = 0;
-    let activeMonthsCount = 0;
-
-    const monthlyRows = [];
-    const chartLabels = [];
-    const chartEarnings = [];
-    const chartGas = [];
-    const chartEfficiency = [];
-    const chartTippedOrders = [];
-    const chartNoTipOrders = [];
-
-    MONTH_ORDER.forEach(monthName => {
-        const mShifts = yearShifts.filter(s => String(s.month || '').toLowerCase() === monthName.toLowerCase());
-        const mGas = yearGas.filter(g => String(g.month || '').toLowerCase() === monthName.toLowerCase());
-
-        let mHrs = 0;
-        let mActHrs = 0;
-        let mMiles = 0;
-        let mDeliv = 0;
-        let mBase = 0;
-        let mTips = 0;
-        let mCash = 0;
-        let mTotal = 0;
-        let mTaxes = 0;
-        let mNoTip = 0;
-
-        mShifts.forEach(s => {
-            mHrs += parseHoursToNumber(String(s.hours || '0'));
-            mActHrs += parseHoursToNumber(String(s.activeHours || '0'));
-            mMiles += Number(s.miles || 0);
-            mDeliv += Number(s.deliveries || 0);
-            mBase += Number(s.basePay || 0);
-            mTips += Number(s.tips || 0);
-            mCash += Number(s.cashTips || 0);
-            mTotal += Number(s.total || 0);
-            mTaxes += Number(s.taxes || 0);
-            mNoTip += Number(s.noTips || 0);
-        });
-
-        const mGasVal = mGas.reduce((sum, g) => sum + Number(g.total || 0), 0);
-        const mRate = mActHrs > 0 ? (mTotal / mActHrs) : (mHrs > 0 ? (mTotal / mHrs) : 0);
-        const mTipped = Math.max(0, mDeliv - mNoTip);
-        const pctNoTip = mDeliv > 0 ? ((mNoTip / mDeliv) * 100).toFixed(2) + '%' : '0.00%';
-
-        totalEarnings += mTotal;
-        totalDeliveries += mDeliv;
-        totalGas += mGasVal;
-        totalBasePay += mBase;
-        totalTips += mTips;
-        totalCashTips += mCash;
-        totalTaxes += mTaxes;
-        totalMiles += mMiles;
-        totalDashHoursNum += mHrs;
-        totalActiveHoursNum += mActHrs;
-        totalNoTipping += mNoTip;
-
-        if (mTotal > 0 || mDeliv > 0 || mGasVal > 0) {
-            activeMonthsCount++;
-            chartLabels.push(monthName);
-            chartEarnings.push(mTotal);
-            chartGas.push(mGasVal);
-            chartEfficiency.push(mMiles > 0 ? parseFloat((mTotal / mMiles).toFixed(2)) : 0);
-            chartTippedOrders.push(mTipped);
-            chartNoTipOrders.push(mNoTip);
-        }
-
-        monthlyRows.push({
-            month: monthName,
-            hours: formatHrsMinsFromFloat(mHrs),
-            activeHours: formatHrsMinsFromFloat(mActHrs),
-            miles: mMiles.toFixed(1),
-            deliveries: mDeliv,
-            basePay: `$${mBase.toFixed(2)}`,
-            tips: `$${mTips.toFixed(2)}`,
-            cashTips: `$${mCash.toFixed(2)}`,
-            taxes: `$${mTaxes.toFixed(2)}`,
-            gas: `$${mGasVal.toFixed(2)}`,
-            totalPay: `$${mTotal.toFixed(2)}`,
-            hourlyRate: `$${mRate.toFixed(2)}`,
-            noTipping: String(mNoTip),
-            pctNoTipping: pctNoTip,
-            totalPayNum: mTotal,
-            gasNum: mGasVal,
-            hourlyRateNum: mRate,
-            milesNum: mMiles,
-            noTipCount: mNoTip,
-            tippedCount: mTipped
-        });
-    });
-
-    cachedChartData = {
-        labels: chartLabels.length > 0 ? chartLabels : ['Jan', 'Feb', 'Mar'],
-        earnings: chartEarnings.length > 0 ? chartEarnings : [0, 0, 0],
-        gas: chartGas.length > 0 ? chartGas : [0, 0, 0],
-        efficiency: chartEfficiency.length > 0 ? chartEfficiency : [0, 0, 0],
-        tippedOrders: chartTippedOrders.length > 0 ? chartTippedOrders : [0, 0, 0],
-        noTipOrders: chartNoTipOrders.length > 0 ? chartNoTipOrders : [0, 0, 0],
-        breakdown: {
-            basePay: totalBasePay,
-            tips: totalTips,
-            cashTips: totalCashTips,
-            gas: totalGas,
-            taxes: totalTaxes
-        }
-    };
-
-    const syntheticTotalRow = [
-        `${targetYear} Total`,
-        formatHrsMinsFromFloat(totalDashHoursNum),
-        formatHrsMinsFromFloat(totalActiveHoursNum),
-        totalMiles.toFixed(1),
-        String(totalDeliveries),
-        `$${totalBasePay.toFixed(2)}`,
-        `$${totalTips.toFixed(2)}`,
-        `$${totalCashTips.toFixed(2)}`,
-        `$${totalTaxes.toFixed(2)}`,
-        `$${totalEarnings.toFixed(2)}`,
-        `$${(totalDashHoursNum > 0 ? (totalEarnings / totalDashHoursNum) : 0).toFixed(2)}`,
-        String(totalNoTipping),
-        totalDeliveries > 0 ? `${((totalNoTipping / totalDeliveries) * 100).toFixed(2)}%` : '0.00%',
-        `$${totalGas.toFixed(2)}`
-    ];
-
-    renderExecutiveBento(totalEarnings, totalGas, totalDashHoursNum, totalMiles);
-    renderTippingIntelligence(totalDeliveries, totalNoTipping, totalTips + totalCashTips, totalEarnings);
-    renderDeductionsIntelligence(totalMiles, totalGas, totalDeliveries);
-    renderItemizedLedger(totalEarnings, totalGas);
-    renderSecondaryKpis(totalEarnings, totalBasePay, totalTips + totalCashTips, totalGas);
-    renderRecentShiftsSnapshot();
-    renderChart(currentChartType);
-    renderTable(monthlyRows);
-    renderTotalRow(syntheticTotalRow, totalMiles);
-
-    const countBadge = document.getElementById('tableMonthCountBadge');
-    if (countBadge) countBadge.textContent = `${targetYear} Vault • ${activeMonthsCount} Active Months`;
+    currentVaultYear = targetYear === 'all' ? 'all' : Number(targetYear);
+    processData(cachedRawCsvData || []);
 }
 
 /* --- 1b. Clean 4-Tab Workspace Navigation & Recent Shift Snapshot (v5.0.0) --- */
@@ -2271,6 +2617,7 @@ function renderRecentShiftsSnapshot() {
         return;
     }
 
+    const isAdmin = isAdminUiUnlocked();
     const latestFive = filteredShifts.slice(-5).reverse();
     listEl.innerHTML = latestFive.map(s => {
         const pay = Number(s.total || 0);
@@ -2280,6 +2627,12 @@ function renderRecentShiftsSnapshot() {
         const startLabel = escapeHtml(String(s.start || s.month || 'Shift').replace(/:00$/, ''));
         const sId = escapeHtml(s.id || '');
         const sStart = escapeHtml(s.start || '');
+        const adminBtns = isAdmin ? `
+            <div class="crud-action-cluster">
+                <button type="button" class="btn-shift-edit" data-action="edit-shift" data-shift-id="${sId}" data-shift-start="${sStart}" title="Edit Shift &amp; Reimbursements">✏️ Edit</button>
+                <button type="button" class="btn-shift-delete btn-crud-mini" data-action="delete-shift" data-shift-id="${sId}" data-shift-start="${sStart}" title="Delete Shift" aria-label="Delete Shift">🗑️</button>
+            </div>
+        ` : '';
         return `
             <div class="recent-shift-mini-row">
                 <div class="rs-mini-left">
@@ -2290,13 +2643,114 @@ function renderRecentShiftsSnapshot() {
                     <span class="rs-mini-pay">$${pay.toFixed(2)}</span>
                     <span class="rs-mini-rate">$${rate.toFixed(2)}/hr</span>
                 </div>
-                <button type="button" class="btn-shift-edit" onclick="openEditShiftModal('${sId}', '${sStart}')" title="Edit Shift & Reimbursements">✏️ Edit</button>
+                ${adminBtns}
             </div>
         `;
     }).join('');
 }
 
-/* --- 2. Minimalist Google Account Security Gate (Zero Exposed Emails) --- */
+/* --- 2. Cryptographic Admin Auth & POST-Only Mutation Gateway (v7.0.0) --- */
+function isAdminUiUnlocked() {
+    return !!(currentAdminUser && currentAdminUser.email);
+}
+
+function saveGisToken(accessToken, expiresInSec, email) {
+    if (!accessToken) return;
+    const ttlMs = Math.max(60, Number(expiresInSec) || 3500) * 1000;
+    gisTokenState = {
+        accessToken: String(accessToken),
+        expiresAt: Date.now() + ttlMs - 30000,
+        email: String(email || '').toLowerCase().trim()
+    };
+    try {
+        sessionStorage.setItem(GIS_TOKEN_STORAGE_KEY, JSON.stringify(gisTokenState));
+    } catch (e) {}
+}
+
+function getStoredGisToken() {
+    if (gisTokenState && gisTokenState.accessToken && gisTokenState.expiresAt > Date.now()) {
+        return gisTokenState;
+    }
+    try {
+        const raw = sessionStorage.getItem(GIS_TOKEN_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.accessToken && Number(parsed.expiresAt) > Date.now()) {
+                gisTokenState = parsed;
+                return gisTokenState;
+            }
+            sessionStorage.removeItem(GIS_TOKEN_STORAGE_KEY);
+        }
+    } catch (e) {}
+    gisTokenState = null;
+    return null;
+}
+
+function clearGisToken() {
+    gisTokenState = null;
+    try {
+        sessionStorage.removeItem(GIS_TOKEN_STORAGE_KEY);
+    } catch (e) {}
+}
+
+async function getAdminAuthPayload() {
+    try {
+        const authInst = getDasherAuthInstance();
+        if (authInst && authInst.currentUser) {
+            const idToken = await authInst.currentUser.getIdToken();
+            if (idToken) {
+                return {
+                    idToken,
+                    adminEmail: String(authInst.currentUser.email || (currentAdminUser && currentAdminUser.email) || '').toLowerCase().trim()
+                };
+            }
+        }
+    } catch (e) {
+        console.warn('Could not fetch Firebase ID token, checking GIS token fallback:', e);
+    }
+
+    const gis = getStoredGisToken();
+    if (gis && gis.accessToken && currentAdminUser && currentAdminUser.email) {
+        return {
+            accessToken: gis.accessToken,
+            adminEmail: String(currentAdminUser.email).toLowerCase().trim()
+        };
+    }
+
+    return null;
+}
+
+async function postApiMutation(action, payloadObj = {}) {
+    const authPayload = await getAdminAuthPayload();
+    if (!authPayload) {
+        showHqToast('Admin session expired — please sign in with Google.', true);
+        openAdminAuthModal();
+        return null;
+    }
+
+    const res = await fetch(API_BASE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, ...authPayload, ...payloadObj })
+    });
+    const json = await res.json();
+    if (json && !json.success && /unauthorized|token|expired/i.test(String(json.error || ''))) {
+        showHqToast(json.error || 'Admin session expired — please sign in with Google.', true);
+        openAdminAuthModal();
+    }
+    return json;
+}
+
+function refreshAdminGatedViews() {
+    renderRecentShiftsSnapshot();
+    if (lastRenderedMonthlyRows.length > 0) {
+        renderTable(lastRenderedMonthlyRows);
+    }
+    if (cachedSummaryEarnings !== null && cachedSummaryGas !== null) {
+        renderItemizedLedger(cachedSummaryEarnings, cachedSummaryGas, lastFinancialSummary);
+    }
+}
+
 async function computeSha256Hex(text) {
     const clean = String(text || '').toLowerCase().trim();
     if (!clean) return '';
@@ -2315,19 +2769,24 @@ async function isAuthorizedAdminEmail(email) {
     return h === ADMIN_IDENTITY_HASH;
 }
 
+function isValidLifetimeValue(val) {
+    return val !== undefined && val !== null && val !== '' && Number.isFinite(Number(val)) && Number(val) > 0;
+}
+
 async function initAdminAuthState() {
+    let restoredFromLocal = false;
     try {
         const saved = localStorage.getItem(ADMIN_AUTH_STORAGE_KEY);
         if (saved) {
             const parsed = JSON.parse(saved);
             if (parsed && parsed.email && (await isAuthorizedAdminEmail(parsed.email))) {
                 applyAdminUnlockedState(parsed.email, false);
-                return;
+                restoredFromLocal = true;
             }
         }
     } catch (e) {}
 
-    // Also listen for active Firebase OAuth session or redirect result
+    // Always attach Firebase OAuth session & redirect listeners (even when restored from localStorage)
     try {
         const authInst = getDasherAuthInstance();
         if (authInst) {
@@ -2351,7 +2810,9 @@ async function initAdminAuthState() {
         }
     } catch (e) {}
 
-    applyAdminLockedState();
+    if (!restoredFromLocal) {
+        applyAdminLockedState();
+    }
 }
 
 function applyAdminUnlockedState(email, showToastFlag = true) {
@@ -2369,6 +2830,7 @@ function applyAdminUnlockedState(email, showToastFlag = true) {
     if (emailLabel) emailLabel.textContent = '🔓 Admin Verified';
 
     closeAdminAuthModal();
+    refreshAdminGatedViews();
     if (showToastFlag) {
         showHqToast('Admin HQ Unlocked');
     }
@@ -2376,6 +2838,7 @@ function applyAdminUnlockedState(email, showToastFlag = true) {
 
 function applyAdminLockedState() {
     currentAdminUser = null;
+    clearGisToken();
     try {
         localStorage.removeItem(ADMIN_AUTH_STORAGE_KEY);
         const authInst = getDasherAuthInstance();
@@ -2388,6 +2851,7 @@ function applyAdminLockedState() {
     const unlockedWrap = document.getElementById('adminUnlockedControls');
     if (lockBtn) lockBtn.style.display = 'inline-flex';
     if (unlockedWrap) unlockedWrap.style.display = 'none';
+    refreshAdminGatedViews();
 }
 
 function signOutAdmin() {
@@ -2424,6 +2888,7 @@ function signInWithGisTokenFallback(errEl) {
                             const info = await r.json();
                             const email = (info && info.email) ? info.email : '';
                             if (await isAuthorizedAdminEmail(email)) {
+                                saveGisToken(tokenResponse.access_token, tokenResponse.expires_in, email);
                                 applyAdminUnlockedState(email, true);
                                 resolve(true);
                                 return;
@@ -2526,6 +2991,10 @@ function resetShiftFormClean() {
     setVal('shiftBasePayInput', '');
     setVal('shiftTipsInput', '');
     setVal('shiftCashTipsInput', '0.00');
+    const allowLongChk = document.getElementById('shiftAllowLongDurationChk');
+    if (allowLongChk) allowLongChk.checked = false;
+    const durWarnBanner = document.getElementById('shiftDurationWarningBanner');
+    if (durWarnBanner) durWarnBanner.style.display = 'none';
 
     // Reset Off-App Tips rows back to 1 clean row
     const offAppContainer = document.getElementById('offAppTipsRowsContainer');
@@ -3247,22 +3716,39 @@ function recalcShiftPreview() {
 
     let calcHoursFormatted = '0:00';
     let totalHrsFloat = 0;
-    let targetYear = 2026;
-    let targetMonth = 'November';
+    const nowDate = new Date();
+    let targetYear = nowDate.getFullYear();
+    let targetMonth = MONTH_ORDER[nowDate.getMonth()] || 'January';
+    let durationMs = 0;
 
     if (startVal) {
         const sDate = new Date(startVal);
         if (!isNaN(sDate.getTime())) {
             targetYear = sDate.getFullYear();
-            targetMonth = MONTH_ORDER[sDate.getMonth()] || 'November';
+            targetMonth = MONTH_ORDER[sDate.getMonth()] || targetMonth;
             if (endVal) {
                 const eDate = new Date(endVal);
                 if (!isNaN(eDate.getTime()) && eDate > sDate) {
-                    totalHrsFloat = (eDate.getTime() - sDate.getTime()) / 3600000;
+                    durationMs = eDate.getTime() - sDate.getTime();
+                    totalHrsFloat = durationMs / 3600000;
                     calcHoursFormatted = formatHrsMinsFromFloat(totalHrsFloat);
                 }
             }
         }
+    }
+
+    // >24h Shift Duration Typo Guardrail
+    const durWarnBanner = document.getElementById('shiftDurationWarningBanner');
+    const durWarnText = document.getElementById('shiftDurationWarningText');
+    const allowLongChk = document.getElementById('shiftAllowLongDurationChk');
+    if (durationMs > 24 * 3600000) {
+        if (durWarnText) {
+            durWarnText.textContent = `⚠️ Shift duration is ${totalHrsFloat.toFixed(1)} hours (>24h). Check AM/PM or dates — or confirm below if intentional.`;
+        }
+        if (durWarnBanner) durWarnBanner.style.display = 'flex';
+    } else {
+        if (durWarnBanner) durWarnBanner.style.display = 'none';
+        if (allowLongChk) allowLongChk.checked = false;
     }
 
     const hintEl = document.getElementById('shiftTotalHrsHint');
@@ -3277,8 +3763,10 @@ function recalcShiftPreview() {
     const grossTotal = basePay + tips + cashTips + miscAmount;
     const activeHrsFloat = parseHoursToNumber(activeStr) || totalHrsFloat || 0;
     const hourlyRate = activeHrsFloat > 0 ? (grossTotal / activeHrsFloat) : 0;
-    const taxSetAside = grossTotal * 0.30;
-    const irsDeduction = miles * IRS_MILEAGE_RATE;
+    const shiftRate = getIrsMileageRate(targetYear);
+    const irsDeduction = miles * shiftRate;
+    const shiftScheduleCNet = Math.max(0, grossTotal - irsDeduction);
+    const taxSetAside = shiftScheduleCNet * (0.9235 * 0.153 + 0.10);
 
     const pTotal = document.getElementById('previewShiftTotal');
     const pHourly = document.getElementById('previewShiftHourly');
@@ -3353,13 +3841,17 @@ function updateEosChipsAndFooter(shiftInfo) {
         const miles = parseFloat((document.getElementById('shiftMilesInput') || {}).value) || 0;
         const { miscAmount } = collectMiscPaySummary();
         const grossTotal = basePay + tips + cashTips + miscAmount;
+        const startVal = (document.getElementById('shiftStartInput') || {}).value || '';
+        const yr = startVal && !isNaN(new Date(startVal).getTime()) ? new Date(startVal).getFullYear() : new Date().getFullYear();
+        const irsDed = miles * getIrsMileageRate(yr);
+        const schedCNet = Math.max(0, grossTotal - irsDed);
         return {
-            startVal: (document.getElementById('shiftStartInput') || {}).value || '',
+            startVal,
             endVal: (document.getElementById('shiftEndInput') || {}).value || '',
             activeStr: (document.getElementById('shiftActiveHoursInput') || {}).value || '',
             miles,
             grossTotal,
-            taxSetAside: grossTotal * 0.30,
+            taxSetAside: schedCNet * (0.9235 * 0.153 + 0.10),
             basePay, tips, cashTips, miscAmount
         };
     })();
@@ -3882,8 +4374,24 @@ function validateEosForm() {
         });
         const sEl = document.getElementById('shiftStartInput');
         const eEl = document.getElementById('shiftEndInput');
-        if (sEl && eEl && sEl.value && eEl.value && new Date(eEl.value) <= new Date(sEl.value)) {
-            markInvalid(eEl, 'End time must be after Start time', 'time');
+        if (sEl && eEl && sEl.value && eEl.value) {
+            const sDt = new Date(sEl.value);
+            const eDt = new Date(eEl.value);
+            if (eDt <= sDt) {
+                markInvalid(eEl, 'End time must be after Start time', 'time');
+            } else if ((eDt.getTime() - sDt.getTime()) > 24 * 3600000) {
+                const durWarnBanner = document.getElementById('shiftDurationWarningBanner');
+                const durWarnText = document.getElementById('shiftDurationWarningText');
+                const allowChk = document.getElementById('shiftAllowLongDurationChk');
+                const hrsDiff = ((eDt.getTime() - sDt.getTime()) / 3600000).toFixed(1);
+                if (durWarnText) {
+                    durWarnText.textContent = `⚠️ Shift duration is ${hrsDiff} hours (>24h). Check AM/PM or dates — or confirm below if intentional.`;
+                }
+                if (durWarnBanner) durWarnBanner.style.display = 'flex';
+                if (!allowChk || !allowChk.checked) {
+                    markInvalid(eEl, 'Shift exceeds 24 hours — check dates or confirm intentional checkbox', 'time');
+                }
+            }
         }
     }
 
@@ -3967,19 +4475,16 @@ function collectExpenseEntriesFromDom() {
 }
 
 function syncVaultToLocalAndFirebase() {
+    // Strictly local cache persistence — zero anonymous browser PUTs to Firebase RTDB!
     try {
         localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(liveVaultData));
-        fetch(`${FIREBASE_DB_URL}/vault.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...liveVaultData, lastSynced: Date.now() })
-        }).catch(() => {});
+        localStorage.setItem('dasher_vault_synced_at', String(Date.now()));
     } catch (e) {}
 }
 
 async function submitEndOfShift(event) {
     if (event) event.preventDefault();
-    if (!currentAdminUser || !currentAdminUser.email) {
+    if (!isAdminUiUnlocked()) {
         showHqToast('Please unlock Admin Access with your Google Account to save.', true);
         return openAdminAuthModal();
     }
@@ -3999,16 +4504,15 @@ async function submitEndOfShift(event) {
         const { miscAmount, miscCategory, miscNote } = collectMiscPaySummary();
         const { offAppTag } = collectOffAppTipsSummary();
         const combinedMiscNote = combineMiscAndOffAppNote(miscNote, offAppTag);
+        const allowOver24h = !!(document.getElementById('shiftAllowLongDurationChk') || {}).checked;
 
         if (currentEosMode === 'edit') {
             const shiftId = document.getElementById('editShiftIdInput').value;
-            const year = document.getElementById('editShiftYearInput').value || String(calc.year);
-            const month = document.getElementById('editShiftMonthInput').value || calc.month;
+            const year = (calc && calc.year ? String(calc.year) : '') || document.getElementById('editShiftYearInput').value;
+            const month = (calc && calc.month ? calc.month : '') || document.getElementById('editShiftMonthInput').value;
             const oldStart = document.getElementById('editShiftOldStartInput').value;
 
-            const params = new URLSearchParams({
-                action: 'editShift',
-                adminEmail: currentAdminUser.email,
+            const json = await postApiMutation('editShift', {
                 id: shiftId,
                 oldStart: oldStart,
                 year: String(year),
@@ -4025,11 +4529,11 @@ async function submitEndOfShift(event) {
                 cashTips: document.getElementById('shiftCashTipsInput').value || '0',
                 miscAmount: String(miscAmount),
                 miscCategory: miscCategory,
-                miscNote: combinedMiscNote
+                miscNote: combinedMiscNote,
+                allowOver24h
             });
+            if (!json) return;
 
-            const res = await fetch(`${API_BASE_URL}?${params.toString()}`);
-            const json = await res.json();
             if (json && json.success && json.shift) {
                 const updated = json.shift;
                 const allShifts = Array.isArray(liveVaultData.shifts) ? liveVaultData.shifts : [];
@@ -4040,14 +4544,13 @@ async function submitEndOfShift(event) {
                 if (idx !== -1) allShifts[idx] = { ...allShifts[idx], ...updated };
                 else allShifts.push(updated);
 
-                if (json.updatedLifetime) {
+                if (isValidLifetimeValue(json.updatedLifetime)) {
                     if (!liveVaultData.ratings) liveVaultData.ratings = {};
                     liveVaultData.ratings.lifetime = Number(json.updatedLifetime);
                     latestRatingsState.lifetime = Number(json.updatedLifetime);
                 }
                 syncVaultToLocalAndFirebase();
-                if (cachedRawCsvData) processData(cachedRawCsvData);
-                renderRecentShiftsSnapshot();
+                processData(cachedRawCsvData || []);
                 if (updated.month) {
                     expandedMonths[updated.month] = true;
                     renderMonthDrilldown(updated.month);
@@ -4079,7 +4582,8 @@ async function submitEndOfShift(event) {
                 cashTips: document.getElementById('shiftCashTipsInput').value || '0',
                 miscAmount: String(miscAmount),
                 miscCategory: miscCategory,
-                miscNote: combinedMiscNote
+                miscNote: combinedMiscNote,
+                allowOver24h
             };
         }
         if (currentEosMode === 'gas' || (document.getElementById('eosToggleGas') || {}).checked) {
@@ -4110,13 +4614,11 @@ async function submitEndOfShift(event) {
             bundle.ratings = ratingsPayload;
         }
 
-        const params = new URLSearchParams({
-            action: 'saveShiftBundle',
-            adminEmail: currentAdminUser.email,
-            bundleJson: JSON.stringify(bundle)
+        const json = await postApiMutation('saveShiftBundle', {
+            bundleJson: JSON.stringify(bundle),
+            allowOver24h
         });
-        const res = await fetch(`${API_BASE_URL}?${params.toString()}`);
-        const json = await res.json();
+        if (!json) return;
 
         const summaryParts = [];
         const failedParts = [];
@@ -4126,12 +4628,12 @@ async function submitEndOfShift(event) {
             liveVaultData.shifts.push(sObj);
             if (!liveVaultData.years.includes(sObj.year)) liveVaultData.years.push(sObj.year);
             expandedMonths[sObj.month] = true;
-            if (json.shift.updatedLifetime) {
+            if (isValidLifetimeValue(json.shift.updatedLifetime)) {
                 if (!liveVaultData.ratings) liveVaultData.ratings = {};
                 liveVaultData.ratings.lifetime = Number(json.shift.updatedLifetime);
                 latestRatingsState.lifetime = Number(json.shift.updatedLifetime);
             } else if (Number(sObj.deliveries) > 0) {
-                const newLife = (latestRatingsState.lifetime || 1318) + Number(sObj.deliveries);
+                const newLife = (latestRatingsState.lifetime || 0) + Number(sObj.deliveries);
                 if (!liveVaultData.ratings) liveVaultData.ratings = {};
                 liveVaultData.ratings.lifetime = newLife;
                 latestRatingsState.lifetime = newLife;
@@ -4157,7 +4659,6 @@ async function submitEndOfShift(event) {
             json.expenses.items.forEach(it => liveExpensesData.push(it));
             liveVaultData.expenses = liveExpensesData;
             try { localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(liveExpensesData)); } catch (e) {}
-            renderItemizedLedger(cachedSummaryEarnings || 0, cachedSummaryGas || 0);
             summaryParts.push(`${json.expenses.items.length} Expense(s)`);
         } else if (bundle.expenses) {
             failedParts.push('Expenses');
@@ -4180,12 +4681,7 @@ async function submitEndOfShift(event) {
         if (summaryParts.length > 0) {
             syncVaultToLocalAndFirebase();
             renderVaultYearSelectorPills();
-            if (currentVaultYear !== 'all' && bundle.shift && Number(currentVaultYear) === Number(bundle.shift.year) && Number(bundle.shift.year) !== 2026) {
-                renderVaultYearFromRecords(Number(bundle.shift.year));
-            } else if (cachedRawCsvData) {
-                processData(cachedRawCsvData);
-            }
-            renderRecentShiftsSnapshot();
+            processData(cachedRawCsvData || []);
         }
 
         if (json && json.success && failedParts.length === 0) {
@@ -4247,6 +4743,10 @@ function closeEditShiftModal() {
 }
 
 function openEditShiftModal(shiftId, startStr) {
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account to edit shifts.', true);
+        return openAdminAuthModal();
+    }
     const allShifts = Array.isArray(liveVaultData.shifts) ? liveVaultData.shifts : [];
     const shift = allShifts.find(s => {
         if (shiftId && s.id && String(s.id).trim() === String(shiftId).trim()) return true;
@@ -4634,8 +5134,8 @@ function recalcMergePreview() {
     const gross = basePay + tips + (mergeModalState.cashTips || 0) + (mergeModalState.miscAmount || 0);
     const hrs = parseHoursToNumber(activeStr) || 0;
     const hourly = hrs > 0 ? gross / hrs : 0;
-    const tax = gross * 0.30;
-    const irs = miles * IRS_MILEAGE_RATE;
+    const irs = miles * getIrsMileageRate(mergeModalState.year || 2026);
+    const tax = Math.max(0, gross - irs) * (0.9235 * 0.153 + 0.10);
 
     const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     setT('mergePreviewGross', `$${gross.toFixed(2)}`);
@@ -4645,7 +5145,7 @@ function recalcMergePreview() {
 }
 
 async function submitMergeShifts() {
-    if (!currentAdminUser || !currentAdminUser.email) {
+    if (!isAdminUiUnlocked()) {
         showHqToast('Please unlock Admin Access to merge shifts.', true);
         return openAdminAuthModal();
     }
@@ -4662,6 +5162,14 @@ async function submitMergeShifts() {
 
     try {
         const miles = getEffectiveMergeMiles();
+        const durMs = new Date(endVal).getTime() - new Date(startVal).getTime();
+        let allowOver24h = false;
+        if (durMs > 24 * 3600000) {
+            if (!window.confirm(`Merged shift spans ${(durMs / 3600000).toFixed(1)} hours (>24h). Continue anyway?`)) {
+                return;
+            }
+            allowOver24h = true;
+        }
         const mergePayload = {
             primaryId: mergeModalState.primaryId,
             primaryOldStart: mergeModalState.primaryOldStart,
@@ -4680,12 +5188,16 @@ async function submitMergeShifts() {
             cashTips: mergeModalState.cashTips || 0,
             miscAmount: mergeModalState.miscAmount || 0,
             miscCategory: mergeModalState.miscCategory || '',
-            miscNote: mergeModalState.miscNote || ''
+            miscNote: mergeModalState.miscNote || '',
+            allowOver24h
         };
 
-        const url = `${API_BASE_URL}?action=mergeShifts&adminEmail=${encodeURIComponent(currentAdminUser.email)}&mergeJson=${encodeURIComponent(JSON.stringify(mergePayload))}`;
-        const res = await fetch(url);
-        const json = await res.json();
+        const json = await postApiMutation('mergeShifts', {
+            mergeJson: JSON.stringify(mergePayload),
+            allowOver24h
+        });
+        if (!json) return;
+
         if (json && json.success && json.shift) {
             const removedIdSet = new Set(mergeModalState.removeIds);
             const removedStartSet = new Set(mergeModalState.removeStarts);
@@ -4697,15 +5209,13 @@ async function submitMergeShifts() {
                 ))
                 .map(s => (String(s.id || '').trim() === mergeModalState.primaryId ? { ...s, ...json.shift } : s));
 
-            if (json.updatedLifetime) {
+            if (isValidLifetimeValue(json.updatedLifetime)) {
                 if (!liveVaultData.ratings) liveVaultData.ratings = {};
                 liveVaultData.ratings.lifetime = Number(json.updatedLifetime);
                 latestRatingsState.lifetime = Number(json.updatedLifetime);
             }
             syncVaultToLocalAndFirebase();
-            if (cachedRawCsvData) processData(cachedRawCsvData);
-            renderRecentShiftsSnapshot();
-            if (typeof renderMonthlySpotlight === 'function') renderMonthlySpotlight();
+            processData(cachedRawCsvData || []);
             closeMergeShiftsModal();
             showHqToast(`Merged ${mergeModalState.sourceShifts.length} shifts into 1 clean record (${miles.toFixed(1)} mi)!`);
         } else {
@@ -4715,5 +5225,891 @@ async function submitMergeShifts() {
         showHqToast('Network error while merging shifts.', true);
     } finally {
         if (btn) { btn.disabled = false; btn.textContent = prevLbl; }
+    }
+}
+
+/* ==========================================================================
+   v7.0.0 — LIVE SHIFT COCKPIT ENGINE
+   ========================================================================== */
+let liveShiftState = { active: false, startMs: 0, deliveries: 0, noTips: 0, cashTips: 0 };
+let liveShiftTimerInterval = null;
+
+function formatMsToDatetimeLocal(ms) {
+    const d = new Date(ms || Date.now());
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function saveLiveShiftState() {
+    try {
+        localStorage.setItem(LIVE_SHIFT_KEY, JSON.stringify(liveShiftState));
+    } catch (e) {}
+}
+
+function renderLiveShiftCockpitDom() {
+    const idleRow = document.getElementById('liveShiftIdleRow');
+    const activeRow = document.getElementById('liveShiftActiveRow');
+    if (idleRow) idleRow.style.display = liveShiftState.active ? 'none' : '';
+    if (activeRow) activeRow.style.display = liveShiftState.active ? 'flex' : 'none';
+
+    const delivEl = document.getElementById('liveDelivCount');
+    const noTipEl = document.getElementById('liveNoTipCount');
+    const cashEl = document.getElementById('liveCashTipTotal');
+    if (delivEl) delivEl.textContent = String(Number(liveShiftState.deliveries || 0));
+    if (noTipEl) noTipEl.textContent = String(Number(liveShiftState.noTips || 0));
+    if (cashEl) {
+        const amt = Number(liveShiftState.cashTips || 0);
+        cashEl.textContent = amt % 1 === 0 ? `$${amt}` : `$${amt.toFixed(2)}`;
+    }
+}
+
+function tickLiveShiftTimer() {
+    const timerEl = document.getElementById('liveShiftTimer');
+    if (!timerEl || !liveShiftState.active || !liveShiftState.startMs) return;
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - liveShiftState.startMs) / 1000));
+    const hrs = Math.floor(elapsedSec / 3600);
+    const mins = Math.floor((elapsedSec % 3600) / 60);
+    const secs = elapsedSec % 60;
+    const pad = n => String(n).padStart(2, '0');
+    timerEl.textContent = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+}
+
+function initLiveShiftCockpit() {
+    try {
+        const raw = localStorage.getItem(LIVE_SHIFT_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.active && Number(parsed.startMs) > 0) {
+                liveShiftState = {
+                    active: true,
+                    startMs: Number(parsed.startMs),
+                    deliveries: Number(parsed.deliveries) || 0,
+                    noTips: Number(parsed.noTips) || 0,
+                    cashTips: Number(parsed.cashTips) || 0
+                };
+            }
+        }
+    } catch (e) {}
+
+    renderLiveShiftCockpitDom();
+    if (liveShiftTimerInterval) {
+        clearInterval(liveShiftTimerInterval);
+        liveShiftTimerInterval = null;
+    }
+    if (liveShiftState.active) {
+        tickLiveShiftTimer();
+        liveShiftTimerInterval = setInterval(tickLiveShiftTimer, 1000);
+    }
+}
+
+function startLiveShift() {
+    liveShiftState = {
+        active: true,
+        startMs: Date.now(),
+        deliveries: 0,
+        noTips: 0,
+        cashTips: 0
+    };
+    saveLiveShiftState();
+    renderLiveShiftCockpitDom();
+    tickLiveShiftTimer();
+    if (liveShiftTimerInterval) clearInterval(liveShiftTimerInterval);
+    liveShiftTimerInterval = setInterval(tickLiveShiftTimer, 1000);
+    showHqToast('Live shift started! Tap counters as you dash.');
+}
+
+function incrementLiveShiftCounter(field) {
+    if (!liveShiftState.active) return;
+    if (field === 'deliveries' || field === 'noTips') {
+        liveShiftState[field] = (Number(liveShiftState[field]) || 0) + 1;
+        saveLiveShiftState();
+        renderLiveShiftCockpitDom();
+    }
+}
+
+function promptLiveShiftCashTip() {
+    if (!liveShiftState.active) return;
+    const raw = window.prompt('Enter off-app / cash tip amount ($):', '5.00');
+    if (raw === null) return;
+    const val = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
+    if (isNaN(val) || val <= 0) {
+        showHqToast('Please enter a positive dollar amount.', true);
+        return;
+    }
+    liveShiftState.cashTips = parseFloat(((Number(liveShiftState.cashTips) || 0) + val).toFixed(2));
+    saveLiveShiftState();
+    renderLiveShiftCockpitDom();
+    showHqToast(`Added $${val.toFixed(2)} off-app tip (Total: $${liveShiftState.cashTips.toFixed(2)})`);
+}
+
+function discardLiveShift() {
+    if (!liveShiftState.active) return;
+    if (!window.confirm('Discard active live shift timer and tap counts?')) return;
+    if (liveShiftTimerInterval) {
+        clearInterval(liveShiftTimerInterval);
+        liveShiftTimerInterval = null;
+    }
+    liveShiftState = { active: false, startMs: 0, deliveries: 0, noTips: 0, cashTips: 0 };
+    try { localStorage.removeItem(LIVE_SHIFT_KEY); } catch (e) {}
+    renderLiveShiftCockpitDom();
+    showHqToast('Live shift timer discarded.');
+}
+
+async function endLiveShiftAndLog() {
+    if (!liveShiftState.active) return;
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Sign in with Google Admin to log your live shift (timer preserved).', true);
+        openAdminAuthModal();
+        return;
+    }
+
+    const snap = { ...liveShiftState };
+    const endMs = Date.now();
+    if (liveShiftTimerInterval) {
+        clearInterval(liveShiftTimerInterval);
+        liveShiftTimerInterval = null;
+    }
+    liveShiftState = { active: false, startMs: 0, deliveries: 0, noTips: 0, cashTips: 0 };
+    try { localStorage.removeItem(LIVE_SHIFT_KEY); } catch (e) {}
+    renderLiveShiftCockpitDom();
+
+    clearEosDraft();
+    await openAddDataModal('shift');
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('shiftStartInput', formatMsToDatetimeLocal(snap.startMs));
+    setVal('shiftEndInput', formatMsToDatetimeLocal(endMs));
+    if (snap.deliveries > 0) setVal('shiftDeliveriesInput', String(snap.deliveries));
+    setVal('shiftNoTipsInput', String(snap.noTips || 0));
+
+    if (snap.cashTips > 0) {
+        const offAppContainer = document.getElementById('offAppTipsRowsContainer');
+        if (offAppContainer) {
+            offAppContainer.innerHTML = '';
+            addOffAppTipRow('Cash', snap.cashTips, 'Live Cockpit');
+        }
+    }
+    recalcShiftPreview();
+    saveEosDraft(false);
+    showHqToast('Live shift transferred to End-of-Shift Log!');
+}
+
+/* ==========================================================================
+   v7.0.0 — BEST DAYS & PEAK HOURS HEATMAP INTELLIGENCE
+   ========================================================================== */
+function parseShiftStartDateObj(rawStr) {
+    if (!rawStr) return null;
+    const clean = String(rawStr).trim();
+    const iso = parseToIsoDateTimeLocal(clean);
+    if (iso) {
+        const d = new Date(iso);
+        if (!isNaN(d.getTime())) return d;
+    }
+    const d2 = new Date(clean.replace(' ', 'T'));
+    return isNaN(d2.getTime()) ? null : d2;
+}
+
+function computePeakHoursIntelligence(scopedShifts) {
+    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dayBuckets = dayLabels.map(label => ({ label, earnings: 0, hours: 0, shifts: 0, deliveries: 0, rate: 0 }));
+
+    const windows = [
+        { key: 'morning',   label: 'Morning',    range: '6am – 11am', icon: '🌅', earnings: 0, hours: 0, shifts: 0, rate: 0 },
+        { key: 'lunch',     label: 'Lunch',      range: '11am – 2pm', icon: '🍔', earnings: 0, hours: 0, shifts: 0, rate: 0 },
+        { key: 'afternoon', label: 'Afternoon',  range: '2pm – 5pm',  icon: '☀️', earnings: 0, hours: 0, shifts: 0, rate: 0 },
+        { key: 'dinner',    label: 'Dinner',     range: '5pm – 9pm',  icon: '🔥', earnings: 0, hours: 0, shifts: 0, rate: 0 },
+        { key: 'latenight', label: 'Late Night', range: '9pm – 6am',  icon: '🌙', earnings: 0, hours: 0, shifts: 0, rate: 0 }
+    ];
+
+    (Array.isArray(scopedShifts) ? scopedShifts : []).forEach(s => {
+        const dt = parseShiftStartDateObj(s.start);
+        if (!dt) return;
+        const jsDay = dt.getDay(); // 0=Sun..6=Sat
+        const monIdx = (jsDay + 6) % 7; // 0=Mon..6=Sun
+        const hrs = parseHoursToNumber(String(s.activeHours || '')) || parseHoursToNumber(String(s.hours || ''));
+        const earn = Number(s.total || 0);
+        const deliv = Number(s.deliveries || 0);
+
+        const db = dayBuckets[monIdx];
+        db.earnings += earn;
+        db.hours += hrs;
+        db.shifts += 1;
+        db.deliveries += deliv;
+
+        const hr = dt.getHours();
+        let winIdx = 4; // Late Night 21-6
+        if (hr >= 6 && hr < 11) winIdx = 0;
+        else if (hr >= 11 && hr < 14) winIdx = 1;
+        else if (hr >= 14 && hr < 17) winIdx = 2;
+        else if (hr >= 17 && hr < 21) winIdx = 3;
+
+        const wb = windows[winIdx];
+        wb.earnings += earn;
+        wb.hours += hrs;
+        wb.shifts += 1;
+    });
+
+    dayBuckets.forEach(d => { d.rate = d.hours > 0 ? (d.earnings / d.hours) : 0; });
+    windows.forEach(w => { w.rate = w.hours > 0 ? (w.earnings / w.hours) : 0; });
+
+    const bestDay = dayBuckets.reduce((best, d) => (d.rate > (best ? best.rate : 0) ? d : best), null);
+    return { days: dayBuckets, windows, bestDay };
+}
+
+function renderPeakHoursIntelligence(scopedShifts, precomputed) {
+    const intel = precomputed || computePeakHoursIntelligence(scopedShifts);
+    const badgeEl = document.getElementById('bestDayBadge');
+    const daysWrap = document.getElementById('bestDaysChartWrap');
+    const heatGrid = document.getElementById('peakHoursHeatmapGrid');
+
+    if (badgeEl) {
+        if (intel.bestDay && intel.bestDay.rate > 0) {
+            badgeEl.textContent = `Top Day: ${intel.bestDay.label} ($${intel.bestDay.rate.toFixed(2)}/hr)`;
+        } else {
+            badgeEl.textContent = 'Top Day: --';
+        }
+    }
+
+    if (daysWrap) {
+        const hasAnyDay = intel.days.some(d => d.shifts > 0);
+        if (!hasAnyDay) {
+            daysWrap.innerHTML = `<div class="peak-empty-state">Log shifts with start timestamps to unlock Best Days ranking.</div>`;
+        } else {
+            const maxRate = Math.max(...intel.days.map(d => d.rate), 1);
+            daysWrap.innerHTML = intel.days.map(d => {
+                const pct = d.rate > 0 ? Math.max(8, Math.round((d.rate / maxRate) * 100)) : 0;
+                const isBest = intel.bestDay && intel.bestDay.label === d.label && d.rate > 0;
+                return `
+                    <div class="peak-day-row ${isBest ? 'is-best' : ''}">
+                        <span class="peak-day-label">${escapeHtml(d.label)}</span>
+                        <div class="peak-day-bar-track">
+                            <div class="peak-day-bar-fill" style="width:${pct}%;"></div>
+                        </div>
+                        <span class="peak-day-rate">${d.rate > 0 ? `$${d.rate.toFixed(2)}/hr` : '--'}</span>
+                        <span class="peak-day-meta">${d.shifts} sh • ${fmtCompactMoney(d.earnings)}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    if (heatGrid) {
+        const hasAnyWin = intel.windows.some(w => w.shifts > 0);
+        if (!hasAnyWin) {
+            heatGrid.innerHTML = `<div class="peak-empty-state">Log shifts across different times of day to build your Peak Hours Heatmap.</div>`;
+        } else {
+            const rates = intel.windows.filter(w => w.rate > 0).map(w => w.rate);
+            const maxR = Math.max(...rates, 1);
+            const minR = Math.min(...rates, 0);
+            heatGrid.innerHTML = intel.windows.map(w => {
+                const norm = (w.rate > 0 && maxR > minR) ? ((w.rate - minR) / (maxR - minR)) : (w.rate > 0 ? 1 : 0);
+                let heatCls = 'heat-cold';
+                if (w.rate <= 0) heatCls = 'heat-empty';
+                else if (norm >= 0.75) heatCls = 'heat-hot';
+                else if (norm >= 0.4) heatCls = 'heat-warm';
+                return `
+                    <div class="peak-heat-tile ${heatCls}">
+                        <div class="pht-top">
+                            <span class="pht-icon">${w.icon}</span>
+                            <span class="pht-name">${escapeHtml(w.label)}</span>
+                        </div>
+                        <div class="pht-range">${escapeHtml(w.range)}</div>
+                        <div class="pht-rate">${w.rate > 0 ? `$${w.rate.toFixed(2)}/hr` : '--'}</div>
+                        <div class="pht-sub">${w.shifts} shift${w.shifts === 1 ? '' : 's'} • ${fmtCompactMoney(w.earnings)}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+}
+
+/* ==========================================================================
+   v7.0.0 — 1-CLICK CPA EXPORTS (CSV FORMULA-SAFE + PRINTABLE SUMMARY)
+   ========================================================================== */
+function csvSafeCell(val) {
+    let s = String(val === undefined || val === null ? '' : val);
+    if (/^[=+\-@\t\r]/.test(s)) {
+        s = "'" + s;
+    }
+    if (/[",\r\n]/.test(s)) {
+        return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+}
+
+function exportCpaCsv() {
+    const { shifts, gas, expenses } = getScopedVaultData();
+    const totalEarnings = shifts.reduce((s, r) => s + (Number(r.total) || 0), 0);
+    const totalGas = gas.reduce((s, r) => s + (Number(r.total) || 0), 0);
+    const totalMiles = shifts.reduce((s, r) => s + (Number(r.miles) || 0), 0);
+    const fin = lastFinancialSummary || computeFinancialSummary({ totalEarnings, totalGas, totalMiles, shifts, year: currentVaultYear });
+
+    const lines = [];
+    const pushRow = (arr) => lines.push(arr.map(csvSafeCell).join(','));
+
+    pushRow(['DASHER TRACKER HQ - CPA TAX & MILEAGE REPORT']);
+    pushRow(['Tax Scope', currentVaultYear === 'all' ? 'All-Time' : String(currentVaultYear), 'Generated', new Date().toISOString()]);
+    pushRow([]);
+
+    pushRow(['SCHEDULE C SUMMARY', 'Amount ($)']);
+    pushRow(['Gross Delivery Income', fin.totalEarnings.toFixed(2)]);
+    pushRow(['IRS Standard Mileage Deduction', fin.irsDeduction.toFixed(2)]);
+    pushRow(['Deductible Gear & Supplies', fin.gearTotal.toFixed(2)]);
+    pushRow(['Schedule C Net Profit', fin.scheduleCNet.toFixed(2)]);
+    pushRow(['Estimated Self-Employment Tax (15.3% x 92.35%)', fin.seTax.toFixed(2)]);
+    pushRow(['Estimated Federal Income Tax (10% Baseline)', fin.estIncomeTax.toFixed(2)]);
+    pushRow(['Total Estimated Tax Reserve', fin.estTaxReserve.toFixed(2)]);
+    pushRow(['Estimated Quarterly 1040-ES Share (x4)', (fin.estTaxReserve / 4).toFixed(2)]);
+    pushRow(['Actual Gas Spent', fin.totalGas.toFixed(2)]);
+    pushRow(['Vehicle Maintenance & Repairs', fin.maintTotal.toFixed(2)]);
+    pushRow(['True Net Keep', fin.trueNetKeep.toFixed(2)]);
+    pushRow([]);
+
+    pushRow(['BUSINESS MILEAGE & SHIFT LOG']);
+    pushRow(['Start', 'End', 'Year', 'Month', 'Active Hours', 'Dash Hours', 'Miles', 'IRS Rate', 'IRS Write-Off', 'Deliveries', 'Base Pay', 'In-App Tips', 'Off-App Tips', 'Misc Pay', 'Gross Total', 'Notes']);
+    shifts.forEach(s => {
+        const rate = getIrsMileageRate(s.year || 2026);
+        const miles = Number(s.miles || 0);
+        pushRow([
+            s.start || '', s.end || '', s.year || '', s.month || '',
+            s.activeHours || '', s.hours || '', miles.toFixed(2), rate.toFixed(3),
+            (miles * rate).toFixed(2), Number(s.deliveries || 0),
+            Number(s.basePay || 0).toFixed(2), Number(s.tips || 0).toFixed(2),
+            Number(s.cashTips || 0).toFixed(2), Number(s.miscAmount || 0).toFixed(2),
+            Number(s.total || 0).toFixed(2), s.miscNote || ''
+        ]);
+    });
+    pushRow([]);
+
+    pushRow(['GAS FILL-UPS LOG']);
+    pushRow(['Date', 'Year', 'Month', 'Station', 'Price/Gal', 'Gallons', 'Total Cost']);
+    gas.forEach(g => {
+        pushRow([
+            g.date || '', g.year || '', g.month || '', g.station || '',
+            Number(g.price || 0).toFixed(3), Number(g.gallons || 0).toFixed(3), Number(g.total || 0).toFixed(2)
+        ]);
+    });
+    pushRow([]);
+
+    pushRow(['ITEMIZED GEAR & VEHICLE MAINTENANCE EXPENSES']);
+    pushRow(['Category', 'Item Name', 'Description', 'Cost']);
+    expenses.forEach(ex => {
+        pushRow([ex.category || 'Gear', ex.name || '', ex.desc || '', Number(ex.cost || 0).toFixed(2)]);
+    });
+
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `DasherTracker_CPA_Report_${currentVaultYear}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }, 100);
+    showHqToast(`Downloaded DasherTracker_CPA_Report_${currentVaultYear}.csv`);
+}
+
+function openPrintableCpaReport() {
+    const { shifts, gas, expenses } = getScopedVaultData();
+    const fin = lastFinancialSummary || computeFinancialSummary({
+        totalEarnings: shifts.reduce((s, r) => s + (Number(r.total) || 0), 0),
+        totalGas: gas.reduce((s, r) => s + (Number(r.total) || 0), 0),
+        totalMiles: shifts.reduce((s, r) => s + (Number(r.miles) || 0), 0),
+        shifts,
+        year: currentVaultYear
+    });
+
+    const scopeLabel = currentVaultYear === 'all' ? 'All-Time Multi-Year' : `Tax Year ${currentVaultYear}`;
+    const qShare = fin.estTaxReserve / 4;
+    const totalGallons = gas.reduce((s, g) => s + (Number(g.gallons) || 0), 0);
+    const avgMpg = totalGallons > 0 && fin.totalMiles > 0 ? (fin.totalMiles / totalGallons).toFixed(1) : '--';
+
+    const expRowsHtml = expenses.length > 0
+        ? expenses.map(ex => `<tr><td>${escapeHtml(ex.category || 'Gear')}</td><td>${escapeHtml(ex.name || '')}</td><td>${escapeHtml(ex.desc || '')}</td><td class="num">${fmtMoneyVal(ex.cost)}</td></tr>`).join('')
+        : '<tr><td colspan="4">No itemized expenses logged.</td></tr>';
+
+    const monthRowsHtml = lastRenderedMonthlyRows
+        .filter(r => (r.totalPayNum || 0) > 0 || (r.gasNum || 0) > 0 || (r.deliveries || 0) > 0)
+        .map(r => `<tr><td>${escapeHtml(r.month)}</td><td class="num">${escapeHtml(r.miles)} mi</td><td class="num">${Number(r.deliveries || 0)}</td><td class="num">${escapeHtml(r.totalPay)}</td><td class="num">${escapeHtml(r.gas)}</td><td class="num">${escapeHtml(r.taxes)}</td></tr>`)
+        .join('') || '<tr><td colspan="6">No monthly rows in scope.</td></tr>';
+
+    const win = window.open('', '_blank', 'width=920,height=760');
+    if (!win) {
+        showHqToast('Popup blocked — please allow popups to view the printable CPA report.', true);
+        return;
+    }
+
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dasher Tracker HQ — CPA Tax Summary (${escapeHtml(scopeLabel)})</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #fff; margin: 28px; line-height: 1.45; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .sub { color: #475569; font-size: 13px; }
+  .print-btn { background: #0f172a; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; }
+  .card .lbl { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+  .card .val { font-size: 20px; font-weight: 800; margin-top: 4px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 14px; }
+  th, td { border: 1px solid #e2e8f0; padding: 7px 9px; text-align: left; }
+  th { background: #f8fafc; font-weight: 700; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  @media print { .print-btn { display: none; } body { margin: 12px; } }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>Dasher Tracker HQ — CPA Tax Summary</h1>
+      <div class="sub">${escapeHtml(scopeLabel)} • Generated ${escapeHtml(new Date().toLocaleDateString())} • ${shifts.length} Logged Shifts • ${Math.round(fin.totalMiles).toLocaleString()} Business Miles</div>
+    </div>
+    <button class="print-btn" onclick="window.print()">🖨️ Print / Save PDF</button>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="lbl">Gross Income</div><div class="val">${escapeHtml(fmtMoneyVal(fin.totalEarnings))}</div></div>
+    <div class="card"><div class="lbl">IRS Mileage Write-Off</div><div class="val">${escapeHtml(fmtMoneyVal(fin.irsDeduction))}</div></div>
+    <div class="card"><div class="lbl">Schedule C Net Profit</div><div class="val">${escapeHtml(fmtMoneyVal(fin.scheduleCNet))}</div></div>
+    <div class="card"><div class="lbl">Est. Tax Reserve (SE+Inc)</div><div class="val">${escapeHtml(fmtMoneyVal(fin.estTaxReserve))}</div></div>
+    <div class="card"><div class="lbl">Quarterly 1040-ES (x4)</div><div class="val">${escapeHtml(fmtMoneyVal(qShare))}</div></div>
+    <div class="card"><div class="lbl">True Net Keep</div><div class="val">${escapeHtml(fmtMoneyVal(fin.trueNetKeep))}</div></div>
+  </div>
+
+  <h2>Vehicle &amp; Fuel Summary</h2>
+  <table>
+    <tr><th>Business Miles</th><th>IRS Mileage Deduction</th><th>Actual Gas + Maintenance</th><th>Total Gallons</th><th>Average MPG</th></tr>
+    <tr>
+      <td class="num">${escapeHtml(Math.round(fin.totalMiles).toLocaleString())} mi</td>
+      <td class="num">${escapeHtml(fmtMoneyVal(fin.irsDeduction))}</td>
+      <td class="num">${escapeHtml(fmtMoneyVal(fin.actualVehicleExpense))}</td>
+      <td class="num">${escapeHtml(totalGallons.toFixed(2))} gal</td>
+      <td class="num">${escapeHtml(String(avgMpg))}</td>
+    </tr>
+  </table>
+
+  <h2>Monthly Breakdown</h2>
+  <table>
+    <tr><th>Month</th><th class="num">Miles</th><th class="num">Deliveries</th><th class="num">Gross Pay</th><th class="num">Gas</th><th class="num">Est. Tax</th></tr>
+    ${monthRowsHtml}
+  </table>
+
+  <h2>Itemized Gear &amp; Vehicle Maintenance Expenses</h2>
+  <table>
+    <tr><th>Category</th><th>Item</th><th>Description</th><th class="num">Cost</th></tr>
+    ${expRowsHtml}
+  </table>
+</body>
+</html>`);
+    win.document.close();
+}
+
+/* ==========================================================================
+   v7.0.0 — FULL ADMIN CRUD UI, QUICK EDIT MODAL & DELEGATED EVENT HANDLERS
+   ========================================================================== */
+let quickCrudState = null;
+
+function initDelegatedCrudHandlers() {
+    document.addEventListener('click', (evt) => {
+        const actionEl = evt.target && evt.target.closest ? evt.target.closest('[data-action]') : null;
+        if (!actionEl) return;
+        const action = actionEl.getAttribute('data-action');
+        if (action === 'toggle-month') {
+            if (evt.target.closest('button, input, a')) return;
+            toggleMonthDrilldown(actionEl.getAttribute('data-month') || '');
+        } else if (action === 'merge-shifts') {
+            evt.stopPropagation();
+            openMergeShiftsModal(actionEl.getAttribute('data-month') || '');
+        } else if (action === 'edit-shift') {
+            evt.stopPropagation();
+            openEditShiftModal(actionEl.getAttribute('data-shift-id') || '', actionEl.getAttribute('data-shift-start') || '');
+        } else if (action === 'delete-shift') {
+            evt.stopPropagation();
+            confirmDeleteShift(actionEl.getAttribute('data-shift-id') || '', actionEl.getAttribute('data-shift-start') || '');
+        } else if (action === 'edit-gas') {
+            evt.stopPropagation();
+            openEditGasModal(parseInt(actionEl.getAttribute('data-gas-idx') || '-1', 10));
+        } else if (action === 'delete-gas') {
+            evt.stopPropagation();
+            confirmDeleteGas(parseInt(actionEl.getAttribute('data-gas-idx') || '-1', 10));
+        } else if (action === 'edit-expense') {
+            evt.stopPropagation();
+            openEditExpenseModal(parseInt(actionEl.getAttribute('data-exp-idx') || '-1', 10));
+        } else if (action === 'delete-expense') {
+            evt.stopPropagation();
+            confirmDeleteExpense(parseInt(actionEl.getAttribute('data-exp-idx') || '-1', 10));
+        }
+    });
+
+    document.addEventListener('change', (evt) => {
+        const t = evt.target;
+        if (t && t.classList && t.classList.contains('shift-merge-chk')) {
+            onShiftMergeCheckboxChange(t.getAttribute('data-month') || '', t);
+        }
+    });
+}
+
+async function confirmDeleteShift(shiftId, startStr) {
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account to delete shifts.', true);
+        return openAdminAuthModal();
+    }
+    const allShifts = Array.isArray(liveVaultData.shifts) ? liveVaultData.shifts : [];
+    const idx = allShifts.findIndex(s =>
+        (shiftId && s.id && String(s.id).trim() === String(shiftId).trim()) ||
+        (startStr && s.start && String(s.start).trim() === String(startStr).trim())
+    );
+    if (idx === -1) {
+        showHqToast('Shift record not found in Vault.', true);
+        return;
+    }
+    const shift = allShifts[idx];
+    const ok = window.confirm(`Delete shift on ${shift.start || 'unknown date'} ($${Number(shift.total || 0).toFixed(2)}, ${Number(shift.deliveries || 0)} orders)? This cannot be undone.`);
+    if (!ok) return;
+
+    try {
+        const json = await postApiMutation('deleteShift', {
+            id: shift.id || '',
+            oldStart: shift.start || '',
+            year: String(shift.year || 2026),
+            month: shift.month || ''
+        });
+        if (!json) return;
+        if (json.success) {
+            liveVaultData.shifts.splice(idx, 1);
+            if (isValidLifetimeValue(json.updatedLifetime)) {
+                if (!liveVaultData.ratings) liveVaultData.ratings = {};
+                liveVaultData.ratings.lifetime = Number(json.updatedLifetime);
+                latestRatingsState.lifetime = Number(json.updatedLifetime);
+            }
+            syncVaultToLocalAndFirebase();
+            processData(cachedRawCsvData || []);
+            showHqToast('Shift deleted from Vault.');
+        } else {
+            showHqToast(json.error || 'Failed to delete shift.', true);
+        }
+    } catch (e) {
+        showHqToast('Network error while deleting shift.', true);
+    }
+}
+
+function parseGasDateToIso(raw) {
+    const s = String(raw || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const iso = displayDateToIso(s);
+    if (iso) return iso;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    return todayIsoDate();
+}
+
+function openEditGasModal(gasIdx) {
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account to edit gas logs.', true);
+        return openAdminAuthModal();
+    }
+    const gasList = Array.isArray(liveVaultData.gas) ? liveVaultData.gas : [];
+    const item = gasList[gasIdx];
+    if (!item) {
+        showHqToast('Gas record not found in Vault.', true);
+        return;
+    }
+    openQuickCrudModal('gas', item, gasIdx);
+}
+
+async function confirmDeleteGas(gasIdx) {
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account to delete gas logs.', true);
+        return openAdminAuthModal();
+    }
+    const gasList = Array.isArray(liveVaultData.gas) ? liveVaultData.gas : [];
+    const g = gasList[gasIdx];
+    if (!g) {
+        showHqToast('Gas record not found in Vault.', true);
+        return;
+    }
+    const ok = window.confirm(`Delete gas fill-up at ${g.station || 'station'} on ${g.date || ''} ($${Number(g.total || 0).toFixed(2)})?`);
+    if (!ok) return;
+
+    try {
+        const json = await postApiMutation('deleteGas', {
+            id: g.id || '',
+            oldDate: g.date || '',
+            oldStation: g.station || '',
+            oldTotal: String(g.total || 0),
+            year: String(g.year || 2026),
+            month: g.month || ''
+        });
+        if (!json) return;
+        if (json.success) {
+            liveVaultData.gas.splice(gasIdx, 1);
+            syncVaultToLocalAndFirebase();
+            processData(cachedRawCsvData || []);
+            showHqToast('Gas fill-up deleted from Vault.');
+        } else {
+            showHqToast(json.error || 'Failed to delete gas record.', true);
+        }
+    } catch (e) {
+        showHqToast('Network error while deleting gas record.', true);
+    }
+}
+
+function openEditExpenseModal(expIdx) {
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account to edit expenses.', true);
+        return openAdminAuthModal();
+    }
+    const list = Array.isArray(liveExpensesData) ? liveExpensesData : [];
+    const item = list[expIdx];
+    if (!item) {
+        showHqToast('Expense record not found.', true);
+        return;
+    }
+    openQuickCrudModal('expense', item, expIdx);
+}
+
+async function confirmDeleteExpense(expIdx) {
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account to delete expenses.', true);
+        return openAdminAuthModal();
+    }
+    const list = Array.isArray(liveExpensesData) ? liveExpensesData : [];
+    const item = list[expIdx];
+    if (!item) {
+        showHqToast('Expense record not found.', true);
+        return;
+    }
+    const ok = window.confirm(`Delete expense "${item.name || 'Expense'}" ($${Number(item.cost || 0).toFixed(2)})?`);
+    if (!ok) return;
+
+    try {
+        const json = await postApiMutation('deleteExpense', {
+            rowIndex: item.rowIndex || '',
+            id: item.id || '',
+            oldName: item.name || '',
+            oldCost: String(item.cost || 0)
+        });
+        if (!json) return;
+        if (json.success) {
+            liveExpensesData.splice(expIdx, 1);
+            // Adjust cached rowIndex for items below deleted row
+            if (item.rowIndex) {
+                const delRow = Number(item.rowIndex);
+                liveExpensesData.forEach(ex => {
+                    if (Number(ex.rowIndex) > delRow) {
+                        ex.rowIndex = Number(ex.rowIndex) - 1;
+                        ex.id = `EXP-${ex.rowIndex}`;
+                    }
+                });
+            }
+            liveVaultData.expenses = liveExpensesData;
+            try { localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(liveExpensesData)); } catch (e) {}
+            syncVaultToLocalAndFirebase();
+            processData(cachedRawCsvData || []);
+            showHqToast('Expense deleted from Vault.');
+        } else {
+            showHqToast(json.error || 'Failed to delete expense.', true);
+        }
+    } catch (e) {
+        showHqToast('Network error while deleting expense.', true);
+    }
+}
+
+function openQuickCrudModal(type, item, idx) {
+    if (!isAdminUiUnlocked()) {
+        openAdminAuthModal();
+        return;
+    }
+    quickCrudState = { type, item: { ...item }, idx };
+    const overlay = document.getElementById('quickCrudModalOverlay');
+    const titleEl = document.getElementById('quickCrudTitle');
+    const bodyEl = document.getElementById('quickCrudBody');
+    const saveBtn = document.getElementById('quickCrudSaveBtn');
+    if (!overlay || !bodyEl) return;
+
+    if (type === 'gas') {
+        if (titleEl) titleEl.textContent = '⛽ Edit Gas Fill-Up';
+        if (saveBtn) saveBtn.textContent = '💾 Save Gas Changes';
+        const isoDate = parseGasDateToIso(item.date);
+        bodyEl.innerHTML = `
+            <div class="hq-form-grid-2">
+                <div class="hq-field-group">
+                    <label for="qcGasDate">Fill-Up Date</label>
+                    <input type="date" id="qcGasDate" class="hq-input" value="${escapeHtml(isoDate)}" required>
+                </div>
+                <div class="hq-field-group">
+                    <label for="qcGasStation">Station / Where</label>
+                    <input type="text" id="qcGasStation" class="hq-input" value="${escapeHtml(item.station || '')}" required>
+                </div>
+            </div>
+            <div class="hq-form-grid-3">
+                <div class="hq-field-group">
+                    <label for="qcGasPrice">Price / Gal ($)</label>
+                    <input type="number" step="0.001" min="0" id="qcGasPrice" class="hq-input" value="${Number(item.price || 0).toFixed(3)}" required>
+                </div>
+                <div class="hq-field-group">
+                    <label for="qcGasGallons">Gallons (#)</label>
+                    <input type="number" step="0.001" min="0" id="qcGasGallons" class="hq-input" value="${Number(item.gallons || 0).toFixed(3)}" required>
+                </div>
+                <div class="hq-field-group">
+                    <label for="qcGasTotal">Total Cost ($)</label>
+                    <input type="number" step="0.01" min="0" id="qcGasTotal" class="hq-input" value="${Number(item.total || 0).toFixed(2)}" required>
+                </div>
+            </div>
+        `;
+        const pEl = document.getElementById('qcGasPrice');
+        const gEl = document.getElementById('qcGasGallons');
+        const tEl = document.getElementById('qcGasTotal');
+        const autoCalcGas = () => {
+            const p = parseFloat(pEl.value) || 0;
+            const g = parseFloat(gEl.value) || 0;
+            if (p > 0 && g > 0) tEl.value = (p * g).toFixed(2);
+        };
+        if (pEl && gEl && tEl) {
+            pEl.addEventListener('input', autoCalcGas);
+            gEl.addEventListener('input', autoCalcGas);
+        }
+    } else if (type === 'expense') {
+        if (titleEl) titleEl.textContent = '🎒 Edit Expense Item';
+        if (saveBtn) saveBtn.textContent = '💾 Save Expense Changes';
+        const isMaint = String(item.category || '').toLowerCase().includes('maint');
+        bodyEl.innerHTML = `
+            <div class="hq-form-grid-2">
+                <div class="hq-field-group">
+                    <label for="qcExpCategory">Category</label>
+                    <select id="qcExpCategory" class="hq-select" required>
+                        <option value="Gear" ${!isMaint ? 'selected' : ''}>🎒 Gear &amp; Supplies</option>
+                        <option value="Vehicle Maintenance" ${isMaint ? 'selected' : ''}>🛞 Vehicle Maintenance</option>
+                    </select>
+                </div>
+                <div class="hq-field-group">
+                    <label for="qcExpCost">Cost ($)</label>
+                    <input type="number" step="0.01" min="0" id="qcExpCost" class="hq-input" value="${Number(item.cost || 0).toFixed(2)}" required>
+                </div>
+            </div>
+            <div class="hq-field-group">
+                <label for="qcExpName">Item / Service Name</label>
+                <input type="text" id="qcExpName" class="hq-input" value="${escapeHtml(item.name || '')}" required>
+            </div>
+            <div class="hq-field-group">
+                <label for="qcExpDesc">Description / Notes</label>
+                <input type="text" id="qcExpDesc" class="hq-input" value="${escapeHtml(item.desc || '')}">
+            </div>
+        `;
+    }
+    overlay.style.display = 'flex';
+}
+
+function closeQuickCrudModal() {
+    quickCrudState = null;
+    const overlay = document.getElementById('quickCrudModalOverlay');
+    if (overlay) overlay.style.display = 'none';
+}
+
+async function submitQuickCrudModal(event) {
+    if (event) event.preventDefault();
+    if (!quickCrudState) return;
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Please unlock Admin Access with your Google Account.', true);
+        return openAdminAuthModal();
+    }
+
+    const saveBtn = document.getElementById('quickCrudSaveBtn');
+    const prevLbl = saveBtn ? saveBtn.textContent : '💾 Save';
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '⏳ Saving...'; }
+
+    try {
+        if (quickCrudState.type === 'gas') {
+            const oldG = quickCrudState.item;
+            const dateVal = (document.getElementById('qcGasDate') || {}).value || '';
+            const stationVal = ((document.getElementById('qcGasStation') || {}).value || '').trim();
+            const priceVal = parseFloat((document.getElementById('qcGasPrice') || {}).value) || 0;
+            const gallonsVal = parseFloat((document.getElementById('qcGasGallons') || {}).value) || 0;
+            const totalVal = parseFloat((document.getElementById('qcGasTotal') || {}).value) || 0;
+
+            if (!stationVal || !(totalVal > 0 || gallonsVal > 0)) {
+                showHqToast('Station and total or gallons are required.', true);
+                return;
+            }
+
+            const dObj = new Date(`${dateVal}T12:00:00`);
+            const yr = !isNaN(dObj.getTime()) ? dObj.getFullYear() : (oldG.year || 2026);
+            const mo = !isNaN(dObj.getTime()) ? (MONTH_ORDER[dObj.getMonth()] || oldG.month || 'January') : (oldG.month || 'January');
+
+            const json = await postApiMutation('editGas', {
+                id: oldG.id || '',
+                oldDate: oldG.date || '',
+                oldStation: oldG.station || '',
+                oldTotal: String(oldG.total || 0),
+                date: dateVal,
+                station: stationVal,
+                price: String(priceVal),
+                gallons: String(gallonsVal),
+                total: String(totalVal),
+                year: String(yr),
+                month: mo
+            });
+            if (!json) return;
+
+            if (json.success && json.gas) {
+                liveVaultData.gas[quickCrudState.idx] = { ...oldG, ...json.gas };
+                syncVaultToLocalAndFirebase();
+                processData(cachedRawCsvData || []);
+                closeQuickCrudModal();
+                showHqToast('Gas fill-up updated!');
+            } else {
+                showHqToast(json.error || 'Failed to update gas fill-up.', true);
+            }
+        } else if (quickCrudState.type === 'expense') {
+            const oldEx = quickCrudState.item;
+            const categoryVal = (document.getElementById('qcExpCategory') || {}).value || 'Gear';
+            const nameVal = ((document.getElementById('qcExpName') || {}).value || '').trim();
+            const descVal = ((document.getElementById('qcExpDesc') || {}).value || '').trim();
+            const costVal = parseFloat((document.getElementById('qcExpCost') || {}).value);
+
+            if (!nameVal || isNaN(costVal) || costVal < 0) {
+                showHqToast('Valid item name and non-negative cost are required.', true);
+                return;
+            }
+
+            const json = await postApiMutation('editExpense', {
+                rowIndex: oldEx.rowIndex || '',
+                id: oldEx.id || '',
+                oldName: oldEx.name || '',
+                oldCost: String(oldEx.cost || 0),
+                name: nameVal,
+                category: categoryVal,
+                desc: descVal,
+                cost: String(costVal)
+            });
+            if (!json) return;
+
+            if (json.success && json.item) {
+                liveExpensesData[quickCrudState.idx] = { ...oldEx, ...json.item };
+                liveVaultData.expenses = liveExpensesData;
+                try { localStorage.setItem('dasher_live_expenses_cache', JSON.stringify(liveExpensesData)); } catch (e) {}
+                syncVaultToLocalAndFirebase();
+                processData(cachedRawCsvData || []);
+                closeQuickCrudModal();
+                showHqToast('Expense updated!');
+            } else {
+                showHqToast(json.error || 'Failed to update expense.', true);
+            }
+        }
+    } catch (e) {
+        showHqToast('Network error while saving changes.', true);
+    } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = prevLbl; }
     }
 }

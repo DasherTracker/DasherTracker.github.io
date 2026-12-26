@@ -13,6 +13,7 @@
       ".firebase/**",
       "**/.*",
       "**/node_modules/**",
+      "backups/**",
       "README.md",
       "CHANGELOG.md"
     ],

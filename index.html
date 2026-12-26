@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=6.6.0">
+    <link rel="stylesheet" href="styles.css?v=7.0.0">
     <!-- PapaParse for CSV parsing -->
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -33,17 +33,19 @@
     <div class="background-mesh"></div>
     
     <main class="dashboard-container">
-        <!-- HEADER & COMMAND BAR -->
+        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.0.0) -->
         <header class="dashboard-header">
             <div class="header-branding">
                 <div class="brand-badge-row">
                     <div class="brand-logo-icon">⚡</div>
-                    <h1>Dasher Tracker <span class="hq-header-tag">HQ</span></h1>
-                </div>
-                <div class="header-status-strip">
-                    <span class="live-pill"><span class="pulse-dot"></span> Live Vault Active</span>
-                    <span class="telemetry-pill" id="visitorPill" title="Real-time verified visits"><span class="telemetry-icon">👁️</span> <span id="valVisitorCount">--</span> Views</span>
-                    <span id="lastUpdatedTag">• Updating...</span>
+                    <div class="brand-title-stack">
+                        <h1>Dasher Tracker <span class="hq-header-tag">HQ</span></h1>
+                        <div class="header-status-strip">
+                            <span class="live-pill"><span class="pulse-dot"></span> Live Vault</span>
+                            <span class="telemetry-pill" id="visitorPill" title="Real-time verified visits"><span class="telemetry-icon">👁️</span> <span id="valVisitorCount">--</span> Views</span>
+                            <span id="lastUpdatedTag">• Updating...</span>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -62,7 +64,7 @@
                 <!-- Public / Locked Admin Sign-In Button -->
                 <button type="button" id="adminLockBtn" class="admin-lock-btn" onclick="openAdminAuthModal()" title="Admin Security Gate">
                     <span class="lock-icon">🔐</span>
-                    <span>Security Gate</span>
+                    <span class="btn-label-text">Security Gate</span>
                 </button>
 
                 <!-- Unlocked Admin Verified Pill + Add Data CTA (Hidden until Admin Signed In) -->
@@ -74,17 +76,17 @@
                     </div>
                     <div class="eos-cta-cluster">
                         <button type="button" id="openAddDataModalBtn" class="add-data-cta-btn" onclick="openAddDataModal('shift')">
-                            <span class="plus-icon">＋</span> End-of-Shift Log
+                            <span class="plus-icon">＋</span> Log Shift
                         </button>
                         <button type="button" id="openGasOnlyBtn" class="add-data-cta-btn eos-gas-quick-btn" onclick="openAddDataModal('gas')" title="Log gas only (no shift)">⛽</button>
                     </div>
                 </div>
 
                 <button type="button" id="pwaInstallBtn" class="pwa-install-btn" style="display: none;" onclick="triggerPwaInstall()" title="Install Dasher Tracker as an App">
-                    <span class="btn-icon">📲</span> Install App
+                    <span class="btn-icon">📲</span> <span class="btn-label-text">Install</span>
                 </button>
                 <button id="refreshBtn" class="refresh-btn" onclick="fetchDashboardData()" title="Fetch latest Multi-Year Vault & Firebase data">
-                    <span class="btn-icon">↻</span> Refresh Vault
+                    <span class="btn-icon">↻</span> <span class="btn-label-text">Refresh</span>
                 </button>
             </div>
         </header>
@@ -113,31 +115,58 @@
              WORKSPACE VIEW 1: EXECUTIVE OVERVIEW (DEFAULT — CLEAN SINGLE SCREEN)
              ========================================================================== -->
         <div class="workspace-view-pane active" id="wsPaneOverview" data-ws-pane="overview">
+            <!-- 0. LIVE SHIFT COCKPIT (v7.0.0) -->
+            <section id="liveShiftCockpit" class="live-shift-cockpit" aria-label="Live Shift Cockpit">
+                <div id="liveShiftIdleRow" class="live-shift-idle-row">
+                    <div class="live-shift-idle-info">
+                        <span class="live-shift-idle-dot"></span>
+                        <span class="live-shift-idle-label">Ready to dash? Track time, deliveries, no-tips &amp; off-app tips live.</span>
+                    </div>
+                    <button type="button" id="btnStartLiveShift" class="live-shift-start-btn" onclick="startLiveShift()">▶ Start Live Shift</button>
+                </div>
+                <div id="liveShiftActiveRow" class="live-shift-active-row" style="display:none;">
+                    <div class="live-shift-status-cluster">
+                        <span class="live-shift-badge"><span class="live-red-dot"></span> LIVE SHIFT</span>
+                        <span id="liveShiftTimer" class="live-shift-timer">00:00:00</span>
+                    </div>
+                    <div class="live-shift-tap-cluster">
+                        <button type="button" id="btnLiveAddDeliv" class="live-tap-btn" onclick="incrementLiveShiftCounter('deliveries')">🛍️ +1 Deliv (<span id="liveDelivCount">0</span>)</button>
+                        <button type="button" id="btnLiveAddNoTip" class="live-tap-btn" onclick="incrementLiveShiftCounter('noTips')">🚫 +1 No-Tip (<span id="liveNoTipCount">0</span>)</button>
+                        <button type="button" id="btnLiveAddCashTip" class="live-tap-btn" onclick="promptLiveShiftCashTip()">💵 +Off-App (<span id="liveCashTipTotal">$0</span>)</button>
+                        <button type="button" id="btnLiveAddGas" class="live-tap-btn" onclick="openAddDataModal('gas')">⛽ +Gas</button>
+                    </div>
+                    <div class="live-shift-end-cluster">
+                        <button type="button" id="btnEndLiveShift" class="live-shift-end-btn" onclick="endLiveShiftAndLog()">⏹ End &amp; Log</button>
+                        <button type="button" id="btnCancelLiveShift" class="live-shift-discard-btn" onclick="discardLiveShift()" title="Discard live timer" aria-label="Discard live shift timer">✕</button>
+                    </div>
+                </div>
+            </section>
+
             <!-- 1. FINANCIAL EXECUTIVE BENTO ROW (4 CORE HERO KPIs) -->
             <section class="financial-bento-grid four-col-bento" id="financialBentoGrid">
                 <!-- Hero Card: Net Earnings -->
                 <div class="bento-card hero-kpi">
                     <div class="card-top-row">
-                        <span class="card-title">Net Profit (After Gas)</span>
+                        <span class="card-title">True Net Keep</span>
                         <div class="card-icon-badge">💰</div>
                     </div>
                     <div class="card-value-display hero-value" id="cardValNetProfit">$0.00</div>
                     <div class="card-subtext">
                         <span class="profit-chip positive" id="cardProfitMarginChip">⚡ --% Margin</span>
-                        <span>Total Net Income</span>
+                        <span id="cardNetWaterfallSub">After gas, upkeep &amp; tax</span>
                     </div>
                 </div>
 
                 <!-- Hourly Rate Card -->
                 <div class="bento-card">
                     <div class="card-top-row">
-                        <span class="card-title">Avg Hourly Rate</span>
+                        <span class="card-title">Active Hourly Rate</span>
                         <div class="card-icon-badge">⏱️</div>
                     </div>
                     <div class="card-value-display" id="cardValHourly" style="color: #38bdf8;">$0.00</div>
                     <div class="card-subtext">
-                        <span class="profit-chip neutral" id="cardTotalHoursChip">0 Dash Hrs</span>
-                        <span>Overall Rate</span>
+                        <span class="profit-chip neutral" id="cardTotalHoursChip">0 Active Hrs</span>
+                        <span id="cardDashHourlySub">Dash: $0.00 / hr</span>
                     </div>
                 </div>
 
@@ -215,6 +244,7 @@
                             <button class="chart-btn" id="chartBtnTipSplit" onclick="switchChart('tipSplit')">🎁 Tip vs. No-Tip</button>
                             <button class="chart-btn" id="chartBtnDonut" onclick="switchChart('donut')">🍩 Income Split</button>
                             <button class="chart-btn" id="chartBtnEfficiency" onclick="switchChart('efficiency')">⚡ $/Mile Efficiency</button>
+                            <button class="chart-btn" id="chartBtnHeatmap" onclick="switchChart('heatmap')">🔥 Peak $/hr</button>
                         </div>
                     </div>
                     <div class="chart-container">
@@ -238,6 +268,26 @@
                     </button>
                 </aside>
             </div>
+
+            <!-- BEST DAYS & PEAK HOURS HEATMAP (v7.0.0) -->
+            <section class="glass-panel peak-hours-panel" id="peakHoursSection">
+                <div class="panel-header-row">
+                    <div class="panel-title-group">
+                        <h2>Best Days &amp; Peak Hours</h2>
+                        <span class="panel-pill-badge emerald" id="bestDayBadge">Top Day: --</span>
+                    </div>
+                </div>
+                <div class="peak-intel-grid">
+                    <div class="peak-intel-col">
+                        <h3 class="peak-sub-heading">Performance by Day of Week</h3>
+                        <div id="bestDaysChartWrap"></div>
+                    </div>
+                    <div class="peak-intel-col">
+                        <h3 class="peak-sub-heading">Peak Time Windows ($/hr)</h3>
+                        <div id="peakHoursHeatmapGrid"></div>
+                    </div>
+                </div>
+            </section>
         </div>
 
         <!-- ==========================================================================
@@ -260,12 +310,14 @@
                 <div id="monthlySpotlightViewWrap" class="monthly-spotlight-wrap">
                     <div class="ms-control-bar">
                         <div class="ms-selector-group">
-                            <button type="button" class="ms-nav-arrow" id="msPrevMonthBtn" onclick="stepSpotlightMonth(-1)" title="Previous Month">◀</button>
-                            <div class="ms-select-wrap">
-                                <span class="ms-select-icon">📅</span>
-                                <select id="monthlySpotlightSelect" class="hq-select ms-month-select" aria-label="Select Month" onchange="selectSpotlightMonth(this.value)"></select>
+                            <div class="ms-nav-trio">
+                                <button type="button" class="ms-nav-arrow" id="msPrevMonthBtn" onclick="stepSpotlightMonth(-1)" title="Previous Month">◀</button>
+                                <div class="ms-select-wrap">
+                                    <span class="ms-select-icon">📅</span>
+                                    <select id="monthlySpotlightSelect" class="hq-select ms-month-select" aria-label="Select Month" onchange="selectSpotlightMonth(this.value)"></select>
+                                </div>
+                                <button type="button" class="ms-nav-arrow" id="msNextMonthBtn" onclick="stepSpotlightMonth(1)" title="Next Month">▶</button>
                             </div>
-                            <button type="button" class="ms-nav-arrow" id="msNextMonthBtn" onclick="stepSpotlightMonth(1)" title="Next Month">▶</button>
                             <button type="button" class="ms-year-total-pill" id="msYearTotalBtn" onclick="selectSpotlightMonth('ALL_TOTAL')">📊 Year Total</button>
                         </div>
                         <div class="ms-badges-row" id="msBadgesRow"></div>
@@ -278,7 +330,7 @@
                             <tr>
                                 <th>Month</th>
                                 <th>Hours (Active / Dash)</th>
-                                <th>Miles &amp; IRS ($0.67)</th>
+                                <th>Miles &amp; IRS</th>
                                 <th>Orders &amp; No-Tip</th>
                                 <th>Pay Breakdown</th>
                                 <th>Taxes &amp; Gas</th>
@@ -307,7 +359,11 @@
                 <div class="panel-header-row">
                     <div class="panel-title-group">
                         <h2>Tax Deductions &amp; Expense Intelligence</h2>
-                        <span class="panel-pill-badge amber" id="deductionsRateBadge">IRS Standard Mileage ($0.67/mi)</span>
+                        <span class="panel-pill-badge amber" id="deductionsRateBadge">2026 IRS Standard Mileage ($0.725/mi)</span>
+                    </div>
+                    <div class="cpa-export-group">
+                        <button type="button" id="btnExportCpaCsv" class="cpa-export-btn" onclick="exportCpaCsv()">📥 CPA CSV</button>
+                        <button type="button" id="btnPrintCpaReport" class="cpa-export-btn secondary" onclick="openPrintableCpaReport()">🖨️ Tax Summary</button>
                     </div>
                 </div>
 
@@ -360,7 +416,7 @@
                         </div>
                         <div class="card-value-display purple" id="cardValDeductionMiles">0 mi</div>
                         <div class="card-subtext">
-                            <span class="profit-chip neutral" id="cardDeductionRateChip">@ $0.67 / mile</span>
+                            <span class="profit-chip neutral" id="cardDeductionRateChip">@ $0.725 / mile</span>
                             <span>Total Tracked Distance</span>
                         </div>
                     </div>
@@ -381,9 +437,76 @@
                         <div class="comparison-segment gas" id="compSegmentGas" style="width: 24%;"></div>
                     </div>
                     <div class="comparison-summary-note" id="compSummaryNote">
-                        💡 <strong>Tax Tip:</strong> Using the IRS standard mileage rate ($0.67/mi) gives you a significantly larger write-off than actual gas receipts alone!
+                        💡 <strong>Tax Tip:</strong> Using the 2026 IRS standard mileage rate ($0.725/mi) gives you a significantly larger write-off than actual gas receipts alone!
                     </div>
                 </div>
+            </section>
+
+            <!-- SCHEDULE C NET & Q1-Q4 1040-ES PANEL (v7.0.0) -->
+            <section class="glass-panel schedule-c-panel" id="scheduleCTaxPanel">
+                <div class="panel-header-row">
+                    <div class="panel-title-group">
+                        <h2>Schedule C Net &amp; Quarterly 1040-ES</h2>
+                        <span class="panel-pill-badge emerald">SE + Est. Federal Tax Reserve</span>
+                    </div>
+                </div>
+                <div class="schedule-c-grid">
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">Gross Income</span>
+                        <span class="sc-stat-val" id="taxGrossIncome">$0.00</span>
+                    </div>
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">IRS Mileage Write-Off</span>
+                        <span class="sc-stat-val amber" id="taxMileageWriteOff">$0.00</span>
+                    </div>
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">Gear &amp; Supplies</span>
+                        <span class="sc-stat-val cyan" id="taxGearDeduction">$0.00</span>
+                    </div>
+                    <div class="schedule-c-stat highlight-slate">
+                        <span class="sc-stat-label">Schedule C Net</span>
+                        <span class="sc-stat-val" id="taxScheduleCNet">$0.00</span>
+                    </div>
+                    <div class="schedule-c-stat highlight-rose">
+                        <span class="sc-stat-label">Est. Tax Owed</span>
+                        <span class="sc-stat-val rose" id="taxEstimatedOwed">$0.00</span>
+                    </div>
+                    <div class="schedule-c-stat highlight-emerald">
+                        <span class="sc-stat-label">Saved vs. 30% Gross</span>
+                        <span class="sc-stat-val emerald" id="taxOverpaySaved">$0.00</span>
+                    </div>
+                </div>
+                <div class="tax-verdict-banner" id="taxActualVsStandardVerdict">Calculating Standard Mileage vs. Actual Expenses...</div>
+                <div id="quarterlyTaxGrid" class="quarterly-tax-grid"></div>
+            </section>
+
+            <!-- VEHICLE MPG & FUEL INTELLIGENCE PANEL (v7.0.0) -->
+            <section class="glass-panel vehicle-mpg-panel" id="vehicleMpgPanel">
+                <div class="panel-header-row">
+                    <div class="panel-title-group">
+                        <h2>Vehicle MPG &amp; Fuel Intelligence</h2>
+                        <span class="panel-pill-badge blue">Station Price Comparison</span>
+                    </div>
+                </div>
+                <div class="mpg-kpi-grid">
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">Avg MPG</span>
+                        <span class="sc-stat-val emerald" id="mpgAvgValue">-- MPG</span>
+                    </div>
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">Fuel Cost / Mile</span>
+                        <span class="sc-stat-val rose" id="fuelCostPerMileVal">$0.00</span>
+                    </div>
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">Avg Price / Gal</span>
+                        <span class="sc-stat-val amber" id="avgPricePerGallonVal">$0.000</span>
+                    </div>
+                    <div class="schedule-c-stat">
+                        <span class="sc-stat-label">Total Gallons</span>
+                        <span class="sc-stat-val cyan" id="totalGallonsVal">0.00 gal</span>
+                    </div>
+                </div>
+                <div id="stationPriceComparisonList" class="station-comparison-list"></div>
             </section>
 
             <!-- ITEMIZED GEAR, SUPPLIES & VEHICLE UPKEEP LEDGER -->
@@ -596,7 +719,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v6.6.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v7.0.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -693,6 +816,11 @@
                             <label for="shiftActiveHoursInput">Active Hours (HH:MM) <span class="auto-calc-hint" id="shiftTotalHrsHint">Total: 0:00</span></label>
                             <input type="text" id="shiftActiveHoursInput" class="hq-input" placeholder="e.g. 5:36" required oninput="recalcShiftPreview()">
                         </div>
+                    </div>
+
+                    <div id="shiftDurationWarningBanner" class="eos-duration-warning" style="display:none;">
+                        <span id="shiftDurationWarningText"></span>
+                        <label class="eos-confirm-long-label"><input type="checkbox" id="shiftAllowLongDurationChk"> Confirm shift over 24 hours</label>
                     </div>
 
                     <div class="hq-form-grid-3">
@@ -1049,7 +1177,7 @@
                         <span class="preview-val cyan" id="previewShiftHourly">$0.00 / hr</span>
                     </div>
                     <div class="preview-metric">
-                        <span class="preview-label">🧾 30% Tax</span>
+                        <span class="preview-label">🧾 Est. Tax</span>
                         <span class="preview-val amber" id="previewShiftTaxes">$0.00</span>
                     </div>
                     <div class="preview-metric">
@@ -1171,7 +1299,7 @@
                 <div class="merge-preview-bar">
                     <div><span>Gross Pay</span><strong id="mergePreviewGross">$0.00</strong></div>
                     <div><span>Hourly Rate</span><strong id="mergePreviewHourly">$0.00/hr</strong></div>
-                    <div><span>30% Tax</span><strong id="mergePreviewTax">$0.00</strong></div>
+                    <div><span>Est. Tax</span><strong id="mergePreviewTax">$0.00</strong></div>
                     <div><span>IRS Write-Off</span><strong id="mergePreviewIrs">$0.00</strong></div>
                 </div>
             </div>
@@ -1182,9 +1310,31 @@
         </div>
     </div>
 
+    <!-- MODAL 5: REUSABLE QUICK CRUD EDIT MODAL (v7.0.0) -->
+    <div id="quickCrudModalOverlay" class="hq-modal-overlay" style="display: none;" onclick="if(event.target===this) closeQuickCrudModal()">
+        <div class="hq-modal-card quick-crud-modal-card" role="dialog" aria-modal="true" aria-labelledby="quickCrudTitle">
+            <div class="hq-modal-header">
+                <div class="hq-modal-title-group">
+                    <span class="hq-modal-icon">✏️</span>
+                    <div>
+                        <h3 id="quickCrudTitle">Edit Record</h3>
+                    </div>
+                </div>
+                <button type="button" class="hq-modal-close" onclick="closeQuickCrudModal()" aria-label="Close">&times;</button>
+            </div>
+            <form id="quickCrudForm" onsubmit="submitQuickCrudModal(event)">
+                <div class="hq-modal-body" id="quickCrudBody"></div>
+                <div class="hq-modal-footer quick-crud-footer">
+                    <button type="button" class="hq-clear-btn" onclick="closeQuickCrudModal()">Cancel</button>
+                    <button type="submit" id="quickCrudSaveBtn" class="hq-submit-btn">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script defer src="script.js?v=6.6.0"></script>
+    <script defer src="script.js?v=7.0.0"></script>
 </body>
 </html>

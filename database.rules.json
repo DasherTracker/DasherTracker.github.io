@@ -1,12 +1,16 @@
 {
   "rules": {
-    "telemetry": {
-      ".read": true,
-      ".write": true
-    },
+    ".read": false,
+    ".write": false,
     "vault": {
       ".read": true,
-      ".write": true
+      ".write": false
+    },
+    "telemetry": {
+      "dasherViews": {
+        ".read": true,
+        ".write": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000000 && (!data.exists() || (newData.val() >= data.val() && newData.val() <= data.val() + 1))"
+      }
     }
   }
 }
