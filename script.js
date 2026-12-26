@@ -1,8 +1,8 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.3)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.4)
    ========================================================================== */
 
-const APP_VERSION = '7.0.3';
+const APP_VERSION = '7.0.4';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
@@ -10,7 +10,7 @@ let appSwUpdatePendingReload = false;
 const GIS_TOKEN_STORAGE_KEY = 'dasher_gis_token_v1';
 const LIVE_SHIFT_KEY = 'dasher_live_shift_v1';
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
-const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbyhY6SZOfXomjMhsW_wT-r7Gnzl_0L_HOg2-rr0vf3GXfQ56qw0WG7XrXsxKlcL9Q/exec';
+const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbwyLbphbl2amGrBNInEsjkx2QCDbCX1n6WQGLhWCTiN5HXiigBwH6ZfNuYkHXo_XrQ/exec';
 const EXPENSES_API_URL = `${API_BASE_URL}?action=getExpenses`;
 const VAULT_API_URL = `${API_BASE_URL}?action=getVaultData`;
 const FIREBASE_DB_URL = 'https://dasher-tracker-hq-default-rtdb.firebaseio.com';

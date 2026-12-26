@@ -1,5 +1,11 @@
 # Changelog
 
+## [7.0.4] - 2026-12-26
+### Security
+- Disabled anonymous Sidebar HTML on bare web app requests.
+- Marked internal mutating sheet functions private with trailing underscores.
+- Added spreadsheet formula escaping for shifts, gas, and expenses.
+
 ## [7.0.3] - 2026-12-26
 ### Improved
 - Renamed active hourly chip to clear On Delivery label.
