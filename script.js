@@ -1,8 +1,8 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.2)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.3)
    ========================================================================== */
 
-const APP_VERSION = '7.0.2';
+const APP_VERSION = '7.0.3';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
@@ -1076,9 +1076,9 @@ function renderExecutiveBento(totalEarnings, totalGas, totalDashHours, totalActi
     // 2. Active Hourly Rate (Primary Hero) + Dash Hourly Subtext
     animateValue('cardValHourly', activeHourly, true, '', ' / hr');
     const hoursChip = document.getElementById('cardTotalHoursChip');
-    if (hoursChip) hoursChip.textContent = `${Math.round(actHrs)} Active Hrs`;
+    if (hoursChip) hoursChip.textContent = `On Delivery • ${Math.round(actHrs)}h`;
     const dashHourlySub = document.getElementById('cardDashHourlySub');
-    if (dashHourlySub) dashHourlySub.textContent = `Dash: $${dashHourly.toFixed(2)} / hr • ${Math.round(dashHrs)}h`;
+    if (dashHourlySub) dashHourlySub.textContent = `Clocked In: $${dashHourly.toFixed(2)} / hr (${Math.round(dashHrs)}h)`;
 
     // 3. Gas ROI Efficiency
     const roiObj = document.getElementById('cardValGasRoi');

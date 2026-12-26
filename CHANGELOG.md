@@ -1,5 +1,10 @@
 # Changelog
 
+## [7.0.3] - 2026-12-26
+### Improved
+- Renamed active hourly chip to clear On Delivery label.
+- Renamed bottom dash line to Clocked In hourly rate.
+
 ## [7.0.2] - 2026-12-26
 ### Improved
 - Labeled Overview KPIs dynamically as Lifetime or selected year.
