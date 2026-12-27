@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.1.0] - 2026-12-27
+### Added
+- Synced shift drafts to cloud across all logged-in devices.
+- Added admin-protected save, load, and clear cloud draft endpoints.
+- Added automatic cloud draft sync on login and form open.
+- Added three-second debounced auto-save with offline local backup.
+- Cleared cloud drafts automatically after saving a finished shift.
+
 ## [7.0.4] - 2026-12-26
 ### Security
 - Disabled anonymous Sidebar HTML on bare web app requests.

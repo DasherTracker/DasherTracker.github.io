@@ -1,8 +1,8 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.0.4)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.1.0)
    ========================================================================== */
 
-const APP_VERSION = '7.0.4';
+const APP_VERSION = '7.1.0';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
@@ -10,7 +10,7 @@ let appSwUpdatePendingReload = false;
 const GIS_TOKEN_STORAGE_KEY = 'dasher_gis_token_v1';
 const LIVE_SHIFT_KEY = 'dasher_live_shift_v1';
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
-const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbwyLbphbl2amGrBNInEsjkx2QCDbCX1n6WQGLhWCTiN5HXiigBwH6ZfNuYkHXo_XrQ/exec';
+const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbyZMmZUmRYb43cSIH4xvCWdsXyqBoxlS8lL96LvYrUT9Xm0FUfG2SOMvEl1iBUbajk/exec';
 const EXPENSES_API_URL = `${API_BASE_URL}?action=getExpenses`;
 const VAULT_API_URL = `${API_BASE_URL}?action=getVaultData`;
 const FIREBASE_DB_URL = 'https://dasher-tracker-hq-default-rtdb.firebaseio.com';
@@ -2812,6 +2812,21 @@ async function getAdminAuthPayload() {
     return null;
 }
 
+async function postApiSilent(action, payloadObj = {}) {
+    try {
+        const authPayload = await getAdminAuthPayload();
+        if (!authPayload) return null;
+        const res = await fetch(API_BASE_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action, ...authPayload, ...payloadObj })
+        });
+        return await res.json();
+    } catch (e) {
+        return null;
+    }
+}
+
 async function postApiMutation(action, payloadObj = {}) {
     const authPayload = await getAdminAuthPayload();
     if (!authPayload) {
@@ -2926,6 +2941,7 @@ function applyAdminUnlockedState(email, showToastFlag = true) {
     if (showToastFlag) {
         showHqToast('Admin HQ Unlocked');
     }
+    syncCloudEosDraft(false);
 }
 
 function applyAdminLockedState() {
@@ -3443,6 +3459,7 @@ async function openAddDataModal(defaultTab = 'shift') {
     } else {
         setEosMode('shift');
         restoreEosDraft();
+        syncCloudEosDraft(true);
         if (defaultTab === 'expense') {
             onEosToggleSection('expense', true);
             eosJumpTo('expense');
@@ -4270,59 +4287,159 @@ function onEosFormInput(evt) {
     if (currentEosMode === 'shift') saveEosDraft(false);
 }
 
-function saveEosDraft(showToast = false) {
+let cloudDraftSaveTimer = null;
+let cloudDraftSyncInFlight = false;
+
+function setEosDraftPillText(label, show = true) {
+    const pill = document.getElementById('eosDraftPill');
+    if (!pill) return;
+    if (label) pill.textContent = label;
+    pill.style.display = show ? 'inline-flex' : 'none';
+}
+
+function collectEosDraftObject() {
+    const g = id => (document.getElementById(id) || {}).value || '';
+    const chk = id => !!(document.getElementById(id) || {}).checked;
+    const offAppRows = Array.from(document.querySelectorAll('#offAppTipsRowsContainer .offapp-tip-row')).map(r => ({
+        method: (r.querySelector('.offapp-method-select') || {}).value || 'Cash',
+        amount: (r.querySelector('.offapp-amount-input') || {}).value || '0.00',
+        note: (r.querySelector('.offapp-note-input') || {}).value || ''
+    }));
+    const miscRows = Array.from(document.querySelectorAll('#miscPayRowsContainer .misc-pay-row')).map(r => ({
+        type: (r.querySelector('.misc-type-select') || {}).value || '',
+        date: (r.querySelector('.misc-date-input') || {}).value || '',
+        amount: (r.querySelector('.misc-amount-input') || {}).value || '0.00',
+        note: (r.querySelector('.misc-note-input') || {}).value || ''
+    }));
+    const gasRows = Array.from(document.querySelectorAll('#gasRowsContainer .gas-entry-row')).map(r => ({
+        date: (r.querySelector('.gas-date-input') || {}).value || '',
+        station: (r.querySelector('.gas-station-input') || {}).value || '',
+        price: (r.querySelector('.gas-price-input') || {}).value || '',
+        gallons: (r.querySelector('.gas-gallons-input') || {}).value || '',
+        total: (r.querySelector('.gas-total-input') || {}).value || ''
+    }));
+    const expRows = Array.from(document.querySelectorAll('#expenseRowsContainer .expense-entry-row')).map(r => ({
+        date: (r.querySelector('.exp-date-input') || {}).value || '',
+        category: (r.querySelector('.exp-category-input') || {}).value || 'Gear',
+        name: (r.querySelector('.exp-name-input') || {}).value || '',
+        desc: (r.querySelector('.exp-desc-input') || {}).value || '',
+        cost: (r.querySelector('.exp-cost-input') || {}).value || ''
+    }));
+    return {
+        savedAt: Date.now(),
+        shift: {
+            start: g('shiftStartInput'), end: g('shiftEndInput'), activeHours: g('shiftActiveHoursInput'),
+            miles: g('shiftMilesInput'), deliveries: g('shiftDeliveriesInput'), noTips: g('shiftNoTipsInput'),
+            basePay: g('shiftBasePayInput'), tips: g('shiftTipsInput'), cashTips: g('shiftCashTipsInput')
+        },
+        offAppRows,
+        miscRows,
+        gasOn: chk('eosToggleGas'), gasRows,
+        expOn: chk('eosToggleExpense'), expRows,
+        ratOn: chk('eosToggleRatings'),
+        ratings: {
+            lifetime: g('ratLifetimeInput'), customerRating: g('ratCustomerInput'), overallRating: g('ratOverallInput'),
+            stars5: g('rat5StarInput'), stars4: g('rat4StarInput'), stars3: g('rat3StarInput'), stars2: g('rat2StarInput'), stars1: g('rat1StarInput'),
+            communication: g('compCommInput'), orderHandling: g('compHandlingInput'), instructions: g('compInstrInput'),
+            friendliness: g('compFriendlyInput'), aboveBeyond: g('compAboveInput')
+        }
+    };
+}
+
+function readLocalEosDraft() {
+    try {
+        const raw = localStorage.getItem(EOS_DRAFT_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch (e) { return null; }
+}
+
+function resolveNewestDraft(localDraft, cloudDraft) {
+    const lTs = localDraft ? (Number(localDraft.savedAt) || 0) : 0;
+    const cTs = cloudDraft ? (Number(cloudDraft.savedAt) || Number(cloudDraft.cloudSavedAt) || 0) : 0;
+    if (cloudDraft && (!localDraft || cTs > lTs)) return { winner: 'cloud', draft: cloudDraft };
+    if (localDraft && (!cloudDraft || lTs > cTs)) return { winner: 'local', draft: localDraft };
+    return { winner: 'none', draft: null };
+}
+
+async function syncCloudEosDraft(applyToFormIfOpen = false) {
+    if (cloudDraftSyncInFlight) return false;
+    cloudDraftSyncInFlight = true;
+    try {
+        const res = await postApiSilent('getShiftDraft', {});
+        if (!res || !res.success) return false;
+        const cloudDraft = (res.draft && typeof res.draft === 'object') ? res.draft : null;
+        const localDraft = readLocalEosDraft();
+        const decision = resolveNewestDraft(localDraft, cloudDraft);
+
+        if (decision.winner === 'cloud') {
+            try { localStorage.setItem(EOS_DRAFT_KEY, JSON.stringify(decision.draft)); } catch (e) {}
+            setEosDraftPillText('☁️ Cloud draft synced', true);
+            const overlay = document.getElementById('addDataModalOverlay');
+            if (applyToFormIfOpen && overlay && overlay.style.display === 'flex' && currentEosMode === 'shift') {
+                restoreEosDraft();
+                setEosDraftPillText('☁️ Cloud draft synced', true);
+            }
+            return true;
+        }
+        if (decision.winner === 'local') {
+            setEosDraftPillText('☁️ Syncing local draft...', true);
+            const up = await postApiSilent('saveShiftDraft', { draftJson: JSON.stringify(decision.draft) });
+            if (up && up.success) setEosDraftPillText('☁️ Saved to cloud', true);
+            else setEosDraftPillText('💾 Draft saved locally', true);
+            return true;
+        }
+        return false;
+    } finally {
+        cloudDraftSyncInFlight = false;
+    }
+}
+
+async function saveEosDraft(showToast = false) {
     if (currentEosMode !== 'shift') return;
     try {
-        const g = id => (document.getElementById(id) || {}).value || '';
-        const chk = id => !!(document.getElementById(id) || {}).checked;
-        const offAppRows = Array.from(document.querySelectorAll('#offAppTipsRowsContainer .offapp-tip-row')).map(r => ({
-            method: (r.querySelector('.offapp-method-select') || {}).value || 'Cash',
-            amount: (r.querySelector('.offapp-amount-input') || {}).value || '0.00',
-            note: (r.querySelector('.offapp-note-input') || {}).value || ''
-        }));
-        const miscRows = Array.from(document.querySelectorAll('#miscPayRowsContainer .misc-pay-row')).map(r => ({
-            type: (r.querySelector('.misc-type-select') || {}).value || '',
-            date: (r.querySelector('.misc-date-input') || {}).value || '',
-            amount: (r.querySelector('.misc-amount-input') || {}).value || '0.00',
-            note: (r.querySelector('.misc-note-input') || {}).value || ''
-        }));
-        const gasRows = Array.from(document.querySelectorAll('#gasRowsContainer .gas-entry-row')).map(r => ({
-            date: (r.querySelector('.gas-date-input') || {}).value || '',
-            station: (r.querySelector('.gas-station-input') || {}).value || '',
-            price: (r.querySelector('.gas-price-input') || {}).value || '',
-            gallons: (r.querySelector('.gas-gallons-input') || {}).value || '',
-            total: (r.querySelector('.gas-total-input') || {}).value || ''
-        }));
-        const expRows = Array.from(document.querySelectorAll('#expenseRowsContainer .expense-entry-row')).map(r => ({
-            date: (r.querySelector('.exp-date-input') || {}).value || '',
-            category: (r.querySelector('.exp-category-input') || {}).value || 'Gear',
-            name: (r.querySelector('.exp-name-input') || {}).value || '',
-            desc: (r.querySelector('.exp-desc-input') || {}).value || '',
-            cost: (r.querySelector('.exp-cost-input') || {}).value || ''
-        }));
-        const draft = {
-            savedAt: Date.now(),
-            shift: {
-                start: g('shiftStartInput'), end: g('shiftEndInput'), activeHours: g('shiftActiveHoursInput'),
-                miles: g('shiftMilesInput'), deliveries: g('shiftDeliveriesInput'), noTips: g('shiftNoTipsInput'),
-                basePay: g('shiftBasePayInput'), tips: g('shiftTipsInput'), cashTips: g('shiftCashTipsInput')
-            },
-            offAppRows,
-            miscRows,
-            gasOn: chk('eosToggleGas'), gasRows,
-            expOn: chk('eosToggleExpense'), expRows,
-            ratOn: chk('eosToggleRatings'),
-            ratings: {
-                lifetime: g('ratLifetimeInput'), customerRating: g('ratCustomerInput'), overallRating: g('ratOverallInput'),
-                stars5: g('rat5StarInput'), stars4: g('rat4StarInput'), stars3: g('rat3StarInput'), stars2: g('rat2StarInput'), stars1: g('rat1StarInput'),
-                communication: g('compCommInput'), orderHandling: g('compHandlingInput'), instructions: g('compInstrInput'),
-                friendliness: g('compFriendlyInput'), aboveBeyond: g('compAboveInput')
+        const draft = collectEosDraftObject();
+        const draftJson = JSON.stringify(draft);
+        localStorage.setItem(EOS_DRAFT_KEY, draftJson);
+        setEosDraftPillText(showToast ? '☁️ Saving to cloud...' : '☁️ Syncing...', true);
+
+        if (cloudDraftSaveTimer) {
+            clearTimeout(cloudDraftSaveTimer);
+            cloudDraftSaveTimer = null;
+        }
+
+        if (showToast) {
+            const btn = document.getElementById('saveDraftBtn');
+            const origText = btn ? btn.textContent : '☁️ Save Draft';
+            if (btn) { btn.disabled = true; btn.textContent = '☁️ Saving...'; }
+            try {
+                const res = await postApiMutation('saveShiftDraft', { draftJson });
+                if (res && res.success) {
+                    setEosDraftPillText('☁️ Saved to cloud', true);
+                    showHqToast('Draft saved to cloud — finish from any device!');
+                } else {
+                    setEosDraftPillText('💾 Draft saved locally', true);
+                    showHqToast('Saved locally (cloud sync failed — will retry).', true);
+                }
+            } catch (err) {
+                setEosDraftPillText('💾 Draft saved locally', true);
+                showHqToast('Saved locally (offline — will sync when back online).');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = origText; }
             }
-        };
-        localStorage.setItem(EOS_DRAFT_KEY, JSON.stringify(draft));
-        const pill = document.getElementById('eosDraftPill');
-        if (pill) pill.style.display = 'inline-flex';
-        if (showToast) showHqToast('Draft saved locally.');
+            return;
+        }
+
+        cloudDraftSaveTimer = setTimeout(async () => {
+            cloudDraftSaveTimer = null;
+            const res = await postApiSilent('saveShiftDraft', { draftJson });
+            if (res && res.success) {
+                setEosDraftPillText('☁️ Saved to cloud', true);
+            } else {
+                setEosDraftPillText('💾 Draft saved locally', true);
+            }
+        }, 3000);
     } catch (e) {}
 }
 
@@ -4414,10 +4531,16 @@ function restoreEosDraft() {
     finally { isRestoringEosDraft = false; }
 }
 
-function clearEosDraft() {
+function clearEosDraft(syncCloud = true) {
+    if (cloudDraftSaveTimer) {
+        clearTimeout(cloudDraftSaveTimer);
+        cloudDraftSaveTimer = null;
+    }
     try { localStorage.removeItem(EOS_DRAFT_KEY); } catch (e) {}
-    const pill = document.getElementById('eosDraftPill');
-    if (pill) pill.style.display = 'none';
+    setEosDraftPillText('', false);
+    if (syncCloud) {
+        postApiSilent('clearShiftDraft', {});
+    }
 }
 
 function resetEndOfShiftAll(clearDraft = true) {
