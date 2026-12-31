@@ -1,5 +1,16 @@
 # Changelog
 
+## [7.2.0] - 2026-12-31
+### Added
+- Added Weekly and Monthly Goal Pace Tracker cards.
+- Added instant Net Keep and Gross toggle switch.
+- Added Mon-Sun pace tick marks and status pills.
+- Added consecutive weekly goal streak counter badge.
+- Added Edit Goals modal with presets and auto-fill.
+- Added cloud-synced goal storage via Apps Script backend.
+- Added live weekly goal ticker during active shifts.
+- Added goal attainment pills to Monthly Vault views.
+
 ## [7.1.0] - 2026-12-27
 ### Added
 - Synced shift drafts to cloud across all logged-in devices.

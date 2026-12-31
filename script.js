@@ -1,16 +1,18 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.1.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.2.0)
    ========================================================================== */
 
-const APP_VERSION = '7.1.0';
+const APP_VERSION = '7.2.0';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
 let appSwUpdatePendingReload = false;
 const GIS_TOKEN_STORAGE_KEY = 'dasher_gis_token_v1';
 const LIVE_SHIFT_KEY = 'dasher_live_shift_v1';
+const GOALS_CACHE_KEY = 'dasher_goals_v1';
+const GOALS_METRIC_KEY = 'dasher_goals_metric_v1';
 const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRoAqn4EkIAKojVQfFSHV5X09dbVGDnAGtogqspyJYimWfsLr6XjQr_wDp3P8E7sOfjPNLsyor4ugdR/pub?gid=1708220782&single=true&output=csv';
-const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbyZMmZUmRYb43cSIH4xvCWdsXyqBoxlS8lL96LvYrUT9Xm0FUfG2SOMvEl1iBUbajk/exec';
+const API_BASE_URL = 'https://script.google.com/macros/s/AKfycbzzbvpir7nq_NPc-6dXq1pTMtiFo2XnghByrxW91TrDGKEYZ2V3262Gtk9QZw9veGA/exec';
 const EXPENSES_API_URL = `${API_BASE_URL}?action=getExpenses`;
 const VAULT_API_URL = `${API_BASE_URL}?action=getVaultData`;
 const FIREBASE_DB_URL = 'https://dasher-tracker-hq-default-rtdb.firebaseio.com';
@@ -246,8 +248,9 @@ setInterval(() => {
 }, 300000);
 
 document.addEventListener('DOMContentLoaded', () => {
-    // 0. Stale-Tab Auto-Reload, Admin Auth State, Live Shift Cockpit, Delegated CRUD & Live Visitor Telemetry
+    // 0. Stale-Tab Auto-Reload, Admin Auth State, Goals Cache, Live Shift Cockpit, Delegated CRUD & Live Visitor Telemetry
     checkForAppUpdate(false);
+    initGoalsState();
     initAdminAuthState();
     initLiveShiftCockpit();
     initDelegatedCrudHandlers();
@@ -411,8 +414,14 @@ async function fetchLiveVaultData() {
                 shifts: Array.isArray(json.shifts) ? json.shifts : [],
                 gas: Array.isArray(json.gas) ? json.gas : [],
                 expenses: Array.isArray(json.expenses) ? json.expenses : [],
-                ratings: json.ratings || null
+                ratings: json.ratings || null,
+                goals: json.goals || null
             };
+            if (json.goals && typeof json.goals === 'object') {
+                applyGoalsFromServer(json.goals);
+            } else {
+                fetchGoalsFallback();
+            }
             if (Array.isArray(json.expenses)) {
                 liveExpensesData = json.expenses;
                 try {
@@ -987,6 +996,7 @@ function processData(data) {
         renderSecondaryKpis(totalEarnings, totalBasePay, totalTips + totalCashTips, totalGas);
         renderPeakHoursIntelligence(scopedShifts, peakIntel);
         renderRecentShiftsSnapshot();
+        renderGoalPaceTracker();
         renderChart(currentChartType);
         renderFeedback(feedbackHeaders, feedbackValues);
         renderTotalRow(totalRow, totalMiles, finSummary);
@@ -1749,6 +1759,7 @@ function renderMonthlySpotlight() {
         };
 
         if (shifts.length > 0) badgesHtml += `<span class="badge-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">${shifts.length} shifts</span>`;
+        badgesHtml += buildMonthlyGoalBadgeHtml(r);
         if ((r.totalPayNum || 0) > 0 && r.totalPayNum === maxPay) badgesHtml += `<span class="badge-tag badge-best-income">🏆 Top Pay</span>`;
         if ((r.hourlyRateNum || 0) > 0 && r.hourlyRateNum === maxRate) badgesHtml += `<span class="badge-tag badge-best-rate">⚡ Peak Rate</span>`;
         badgesHtml += `<span class="mcell-rate-pill">${escapeHtml(r.hourlyRate)}/hr</span>`;
@@ -2018,6 +2029,7 @@ function renderMonthlyCards(rows) {
 
         let badges = '';
         if (shifts.length > 0) badges += `<span class="badge-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">${shifts.length} shifts</span>`;
+        badges += buildMonthlyGoalBadgeHtml(r);
         if (r.totalPayNum > 0 && r.totalPayNum === maxPay) badges += `<span class="badge-tag badge-best-income">🏆 Top Pay</span>`;
         if (r.hourlyRateNum > 0 && r.hourlyRateNum === maxRate) badges += `<span class="badge-tag badge-best-rate">⚡ Peak Rate</span>`;
 
@@ -2102,6 +2114,7 @@ function renderMonthlyTableDom(rows) {
         const isExp = !!expandedMonths[r.month];
         const { shifts } = getVaultRecordsForMonth(r.month);
         const shiftCountTag = shifts.length > 0 ? `<span class="badge-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">${shifts.length} shifts</span>` : '';
+        const goalBadgeTag = buildMonthlyGoalBadgeHtml(r);
 
         const irsVal = fmtMoneyVal(r.irsDeductionNum !== undefined ? r.irsDeductionNum : ((r.milesNum || 0) * activeRate));
         const taxNum = r.taxesNum !== undefined ? r.taxesNum : parseMoneyVal(r.taxes);
@@ -2116,6 +2129,7 @@ function renderMonthlyTableDom(rows) {
                             <span class="month-expand-chevron">▶</span>
                             <strong>${escapeHtml(r.month)}</strong>
                             ${shiftCountTag}
+                            ${goalBadgeTag}
                         </div>
                         ${monthBadge ? `<div class="mcell-badges">${monthBadge}</div>` : ''}
                     </div>
@@ -5499,6 +5513,7 @@ function renderLiveShiftCockpitDom() {
         const amt = Number(liveShiftState.cashTips || 0);
         cashEl.textContent = amt % 1 === 0 ? `$${amt}` : `$${amt.toFixed(2)}`;
     }
+    updateLiveShiftGoalTicker();
 }
 
 function tickLiveShiftTimer() {
@@ -6351,3 +6366,555 @@ async function submitQuickCrudModal(event) {
         if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = prevLbl; }
     }
 }
+
+/* ==========================================================================
+   v7.2.0 — WEEKLY & MONTHLY GOAL PACE SYSTEM
+   ========================================================================== */
+const DEFAULT_DASHER_GOALS = {
+    weeklyTarget: 600,
+    monthlyTarget: 2400,
+    defaultMetric: 'net',
+    plannedDaysPerWeek: 5,
+    weekStartDay: 1,
+    updatedAt: 0
+};
+
+let dasherGoalsState = { ...DEFAULT_DASHER_GOALS };
+let activeGoalMetricMode = 'net';
+let goalModalDraftMetric = 'net';
+
+function normalizeGoalsObj(raw) {
+    const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    const w = Number(src.weeklyTarget);
+    const m = Number(src.monthlyTarget);
+    const d = parseInt(src.plannedDaysPerWeek, 10);
+    const metric = String(src.defaultMetric || 'net').toLowerCase() === 'gross' ? 'gross' : 'net';
+    const upd = Number(src.updatedAt);
+    return {
+        weeklyTarget: (isFinite(w) && w >= 0 && w <= 100000) ? Math.round(w * 100) / 100 : DEFAULT_DASHER_GOALS.weeklyTarget,
+        monthlyTarget: (isFinite(m) && m >= 0 && m <= 500000) ? Math.round(m * 100) / 100 : DEFAULT_DASHER_GOALS.monthlyTarget,
+        defaultMetric: metric,
+        plannedDaysPerWeek: (isFinite(d) && d >= 1 && d <= 7) ? d : DEFAULT_DASHER_GOALS.plannedDaysPerWeek,
+        weekStartDay: 1,
+        updatedAt: (isFinite(upd) && upd > 0) ? upd : 0
+    };
+}
+
+function initGoalsState() {
+    try {
+        const cached = localStorage.getItem(GOALS_CACHE_KEY);
+        if (cached) {
+            dasherGoalsState = normalizeGoalsObj(JSON.parse(cached));
+        }
+    } catch (e) {}
+
+    try {
+        const savedMetric = localStorage.getItem(GOALS_METRIC_KEY);
+        if (savedMetric === 'net' || savedMetric === 'gross') {
+            activeGoalMetricMode = savedMetric;
+        } else {
+            activeGoalMetricMode = dasherGoalsState.defaultMetric || 'net';
+        }
+    } catch (e) {
+        activeGoalMetricMode = dasherGoalsState.defaultMetric || 'net';
+    }
+
+    syncGoalMetricToggleButtons();
+    renderGoalPaceTracker();
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const modal = document.getElementById('editGoalsModal');
+            if (modal && modal.style.display !== 'none') {
+                closeEditGoalsModal();
+            }
+        }
+    });
+}
+
+function applyGoalsFromServer(serverGoals) {
+    const normalized = normalizeGoalsObj(serverGoals);
+    dasherGoalsState = normalized;
+    try {
+        localStorage.setItem(GOALS_CACHE_KEY, JSON.stringify(normalized));
+    } catch (e) {}
+    // Respect local manual override if set; otherwise adopt server default
+    try {
+        const localOverride = localStorage.getItem(GOALS_METRIC_KEY);
+        if (localOverride !== 'net' && localOverride !== 'gross') {
+            activeGoalMetricMode = normalized.defaultMetric;
+        }
+    } catch (e) {}
+    syncGoalMetricToggleButtons();
+    renderGoalPaceTracker();
+    if (lastRenderedMonthlyRows.length > 0) renderTable(lastRenderedMonthlyRows);
+}
+
+async function fetchGoalsFallback() {
+    try {
+        const res = await fetch(`${API_BASE_URL}?action=getGoals&_t=${Date.now()}`);
+        const json = await res.json();
+        if (json && json.success && json.goals) {
+            applyGoalsFromServer(json.goals);
+        }
+    } catch (e) {}
+}
+
+function syncGoalMetricToggleButtons() {
+    const netBtn = document.getElementById('goalMetricToggleNet');
+    const grossBtn = document.getElementById('goalMetricToggleGross');
+    if (netBtn) netBtn.classList.toggle('active', activeGoalMetricMode === 'net');
+    if (grossBtn) grossBtn.classList.toggle('active', activeGoalMetricMode === 'gross');
+}
+
+function setGoalMetricMode(mode) {
+    const clean = mode === 'gross' ? 'gross' : 'net';
+    activeGoalMetricMode = clean;
+    try { localStorage.setItem(GOALS_METRIC_KEY, clean); } catch (e) {}
+    syncGoalMetricToggleButtons();
+    renderGoalPaceTracker();
+    if (lastRenderedMonthlyRows.length > 0) {
+        renderTable(lastRenderedMonthlyRows);
+    }
+    updateLiveShiftGoalTicker();
+}
+
+function getMondayStart(dateObj) {
+    const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0);
+    const jsDay = d.getDay(); // 0=Sun..6=Sat
+    const diff = (jsDay + 6) % 7; // Mon=0..Sun=6
+    d.setDate(d.getDate() - diff);
+    return d;
+}
+
+function formatShortMonthDay(d) {
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function parseGasDateObjSafe(raw) {
+    if (!raw) return null;
+    const iso = parseGasDateToIso(String(raw));
+    if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+        const d = new Date(`${iso}T12:00:00`);
+        if (!isNaN(d.getTime())) return d;
+    }
+    const fallback = new Date(String(raw));
+    return isNaN(fallback.getTime()) ? null : fallback;
+}
+
+function computeGoalEarningsForRange(startMs, endMs, metricMode) {
+    const allShifts = Array.isArray(liveVaultData && liveVaultData.shifts) ? liveVaultData.shifts : [];
+    const allGas = Array.isArray(liveVaultData && liveVaultData.gas) ? liveVaultData.gas : [];
+
+    const rangeShifts = allShifts.filter(s => {
+        const dt = parseShiftStartDateObj(s.start);
+        if (!dt) return false;
+        const t = dt.getTime();
+        return t >= startMs && t <= endMs;
+    });
+
+    const totalEarnings = rangeShifts.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+    if (metricMode === 'gross') {
+        return { earned: totalEarnings, shifts: rangeShifts, totalEarnings, totalGas: 0, totalMiles: 0 };
+    }
+
+    const rangeGas = allGas.filter(g => {
+        const dt = parseGasDateObjSafe(g.date);
+        if (!dt) return false;
+        const t = dt.getTime();
+        return t >= startMs && t <= endMs;
+    });
+
+    const totalGas = rangeGas.reduce((sum, g) => sum + (Number(g.total) || 0), 0);
+    const totalMiles = rangeShifts.reduce((sum, s) => sum + (Number(s.miles) || 0), 0);
+    const refYear = new Date(startMs).getFullYear();
+    const fin = computeFinancialSummary({
+        totalEarnings,
+        totalGas,
+        totalMiles,
+        shifts: rangeShifts,
+        year: refYear,
+        includeExpenses: false
+    });
+    return { earned: fin.trueNetKeep, shifts: rangeShifts, totalEarnings, totalGas, totalMiles };
+}
+
+function computeRollingHourlyRate(metricMode) {
+    const allShifts = Array.isArray(liveVaultData && liveVaultData.shifts) ? liveVaultData.shifts : [];
+    if (allShifts.length === 0) return 0;
+
+    const dated = allShifts
+        .map(s => ({ shift: s, dt: parseShiftStartDateObj(s.start) }))
+        .filter(x => x.dt)
+        .sort((a, b) => b.dt.getTime() - a.dt.getTime());
+
+    const sample = (dated.length > 0 ? dated.slice(0, 14).map(x => x.shift) : allShifts.slice(-14));
+    let totalHrs = 0;
+    let totalGross = 0;
+    let totalMiles = 0;
+
+    sample.forEach(s => {
+        const hrs = parseHoursToNumber(String(s.activeHours || '')) || parseHoursToNumber(String(s.hours || ''));
+        if (hrs > 0) {
+            totalHrs += hrs;
+            totalGross += Number(s.total || 0);
+            totalMiles += Number(s.miles || 0);
+        }
+    });
+
+    if (totalHrs <= 0 || totalGross <= 0) return 0;
+    if (metricMode === 'gross') return totalGross / totalHrs;
+
+    // Match gas ratio across all shifts/gas when estimating net $/hr
+    const allGas = Array.isArray(liveVaultData && liveVaultData.gas) ? liveVaultData.gas : [];
+    const totalAllGross = allShifts.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+    const totalAllGas = allGas.reduce((sum, g) => sum + (Number(g.total) || 0), 0);
+    const gasRatio = totalAllGross > 0 ? (totalAllGas / totalAllGross) : 0;
+    const estGas = totalGross * gasRatio;
+    const fin = computeFinancialSummary({
+        totalEarnings: totalGross,
+        totalGas: estGas,
+        totalMiles,
+        shifts: sample,
+        year: new Date().getFullYear(),
+        includeExpenses: false
+    });
+    return fin.trueNetKeep / totalHrs;
+}
+
+function computeWeeklyGoalStreak(now, weeklyTarget, metricMode) {
+    if (!weeklyTarget || weeklyTarget <= 0) return 0;
+    const curMon = getMondayStart(now);
+    let streak = 0;
+    for (let i = 1; i <= 52; i++) {
+        const wkStart = new Date(curMon.getFullYear(), curMon.getMonth(), curMon.getDate() - (i * 7), 0, 0, 0, 0);
+        const wkEnd = new Date(wkStart.getFullYear(), wkStart.getMonth(), wkStart.getDate() + 6, 23, 59, 59, 999);
+        const res = computeGoalEarningsForRange(wkStart.getTime(), wkEnd.getTime(), metricMode);
+        if (res.earned >= weeklyTarget) {
+            streak++;
+        } else {
+            break;
+        }
+    }
+    return streak;
+}
+
+function formatGoalCurrency(val, decimals = 2) {
+    const n = Number(val || 0);
+    return '$' + n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+function updateGoalCardDom(prefix, cfg) {
+    const titleEl = document.getElementById(`${prefix}Title`);
+    const pillEl = document.getElementById(`${prefix}StatusPill`);
+    const earnedEl = document.getElementById(`${prefix}Earned`);
+    const targetEl = document.getElementById(`${prefix}Target`);
+    const pctEl = document.getElementById(`${prefix}Pct`);
+    const fillEl = document.getElementById(`${prefix}BarFill`);
+    const tickEl = document.getElementById(`${prefix}PaceTick`);
+    const remEl = document.getElementById(`${prefix}Remaining`);
+    const needEl = document.getElementById(`${prefix}Need`);
+    const hrsEl = document.getElementById(`${prefix}HoursLeft`);
+
+    if (titleEl) titleEl.textContent = cfg.title;
+    if (earnedEl) earnedEl.textContent = formatGoalCurrency(cfg.earned, 2);
+    if (targetEl) targetEl.textContent = `/ ${formatGoalCurrency(cfg.target, 2)}`;
+
+    const pct = cfg.target > 0 ? (cfg.earned / cfg.target) * 100 : 0;
+    if (pctEl) {
+        pctEl.textContent = `${pct.toFixed(1)}%`;
+        pctEl.className = 'goal-pct ' + (pct >= 100 ? 'emerald' : (cfg.tone === 'ahead' ? 'emerald' : (cfg.tone === 'behind' ? 'rose' : (prefix === 'goalMonth' ? 'cyan' : 'amber'))));
+    }
+
+    if (fillEl) {
+        fillEl.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+    }
+    if (tickEl) {
+        const clampedPace = Math.max(2, Math.min(98, cfg.expectedPct));
+        tickEl.style.left = `${clampedPace.toFixed(1)}%`;
+        tickEl.title = `Expected pace through today: ${cfg.expectedPct.toFixed(0)}% (${formatGoalCurrency(cfg.expectedAmt, 0)})`;
+    }
+
+    if (pillEl) {
+        pillEl.className = `goal-status-pill ${cfg.tone}`;
+        pillEl.textContent = cfg.statusText;
+    }
+
+    const remaining = Math.max(0, cfg.target - cfg.earned);
+    if (remEl) {
+        if (cfg.target > 0 && cfg.earned >= cfg.target) {
+            remEl.textContent = `+${formatGoalCurrency(cfg.earned - cfg.target, 0)} over`;
+        } else {
+            remEl.textContent = formatGoalCurrency(remaining, remaining % 1 === 0 ? 0 : 0);
+        }
+    }
+
+    const needPerDay = remaining > 0 ? (remaining / Math.max(1, cfg.remainingDays)) : 0;
+    if (needEl) {
+        if (remaining <= 0 && cfg.target > 0) {
+            needEl.textContent = 'Goal Met';
+        } else {
+            const needDec = needPerDay >= 100 ? 0 : 2;
+            needEl.textContent = `${formatGoalCurrency(needPerDay, needDec)}/day`;
+        }
+    }
+
+    if (hrsEl) {
+        if (remaining <= 0 && cfg.target > 0) {
+            hrsEl.textContent = 'Done!';
+        } else if (cfg.rollingRate > 0) {
+            const hrsLeft = remaining / cfg.rollingRate;
+            hrsEl.textContent = `~${hrsLeft.toFixed(1)} hrs left`;
+        } else {
+            hrsEl.textContent = '—';
+        }
+    }
+}
+
+function getGoalPaceStatus(earned, target, expectedAmt) {
+    const delta = earned - expectedAmt;
+    const band = Math.max(10, target * 0.02);
+    if (target > 0 && earned >= target) {
+        const extra = Math.round(earned - target);
+        return { tone: 'ahead', statusText: extra > 0 ? `Ahead +$${extra}` : 'Goal Met!' };
+    }
+    if (delta >= band) {
+        return { tone: 'ahead', statusText: `Ahead +$${Math.round(delta)}` };
+    }
+    if (Math.abs(delta) < band) {
+        return { tone: 'on-track', statusText: 'On Track' };
+    }
+    return { tone: 'behind', statusText: `Behind -$${Math.round(Math.abs(delta))}` };
+}
+
+function renderGoalPaceTracker() {
+    const section = document.getElementById('goalPaceSection');
+    if (!section) return;
+
+    const now = new Date();
+    const metric = activeGoalMetricMode;
+    const weeklyTarget = Number(dasherGoalsState.weeklyTarget || 0);
+    const monthlyTarget = Number(dasherGoalsState.monthlyTarget || 0);
+    const rollingRate = computeRollingHourlyRate(metric);
+
+    // Current Mon–Sun week
+    const wkStart = getMondayStart(now);
+    const wkEnd = new Date(wkStart.getFullYear(), wkStart.getMonth(), wkStart.getDate() + 6, 23, 59, 59, 999);
+    const wkDayIdx = (now.getDay() + 6) % 7; // Mon=0..Sun=6
+    const wkElapsedDays = wkDayIdx + 1;
+    const wkRemainingDays = Math.max(1, 7 - wkElapsedDays);
+    const wkExpectedPct = (wkElapsedDays / 7) * 100;
+    const wkExpectedAmt = weeklyTarget * (wkElapsedDays / 7);
+    const wkData = computeGoalEarningsForRange(wkStart.getTime(), wkEnd.getTime(), metric);
+    const wkStatus = getGoalPaceStatus(wkData.earned, weeklyTarget, wkExpectedAmt);
+
+    updateGoalCardDom('goalWeek', {
+        title: `THIS WEEK (Mon ${formatShortMonthDay(wkStart)} – Sun ${formatShortMonthDay(wkEnd)})`,
+        earned: wkData.earned,
+        target: weeklyTarget,
+        expectedPct: wkExpectedPct,
+        expectedAmt: wkExpectedAmt,
+        remainingDays: wkRemainingDays,
+        rollingRate,
+        tone: wkStatus.tone,
+        statusText: wkStatus.statusText
+    });
+
+    // Current calendar month
+    const moStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    const moDaysTotal = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const moEnd = new Date(now.getFullYear(), now.getMonth(), moDaysTotal, 23, 59, 59, 999);
+    const moElapsedDays = now.getDate();
+    const moRemainingDays = Math.max(1, moDaysTotal - moElapsedDays);
+    const moExpectedPct = (moElapsedDays / moDaysTotal) * 100;
+    const moExpectedAmt = monthlyTarget * (moElapsedDays / moDaysTotal);
+    const moData = computeGoalEarningsForRange(moStart.getTime(), moEnd.getTime(), metric);
+    const moStatus = getGoalPaceStatus(moData.earned, monthlyTarget, moExpectedAmt);
+    const moName = now.toLocaleDateString('en-US', { month: 'long' });
+
+    updateGoalCardDom('goalMonth', {
+        title: `THIS MONTH (${moName})`,
+        earned: moData.earned,
+        target: monthlyTarget,
+        expectedPct: moExpectedPct,
+        expectedAmt: moExpectedAmt,
+        remainingDays: moRemainingDays,
+        rollingRate,
+        tone: moStatus.tone,
+        statusText: moStatus.statusText
+    });
+
+    const streak = computeWeeklyGoalStreak(now, weeklyTarget, metric);
+    const streakEl = document.getElementById('goalStreakBadge');
+    if (streakEl) {
+        streakEl.textContent = `🔥 ${streak}-Wk Streak`;
+    }
+
+    syncGoalMetricToggleButtons();
+    updateLiveShiftGoalTicker();
+}
+
+function updateLiveShiftGoalTicker() {
+    const tickerEl = document.getElementById('liveShiftGoalTicker');
+    if (!tickerEl) return;
+    const weeklyTarget = Number(dasherGoalsState.weeklyTarget || 0);
+    const cashTips = Number(liveShiftState && liveShiftState.cashTips || 0);
+    const now = new Date();
+    const wkStart = getMondayStart(now);
+    const wkEnd = new Date(wkStart.getFullYear(), wkStart.getMonth(), wkStart.getDate() + 6, 23, 59, 59, 999);
+    const wkData = computeGoalEarningsForRange(wkStart.getTime(), wkEnd.getTime(), activeGoalMetricMode);
+    const projected = wkData.earned + cashTips;
+    if (weeklyTarget > 0) {
+        const pct = Math.min(999, (projected / weeklyTarget) * 100);
+        const cashFmt = cashTips % 1 === 0 ? `$${cashTips}` : `$${cashTips.toFixed(2)}`;
+        tickerEl.textContent = cashTips > 0
+            ? `+${cashFmt} off-app • ${pct.toFixed(0)}% of Weekly Goal`
+            : `${formatGoalCurrency(projected, 0)} / ${formatGoalCurrency(weeklyTarget, 0)} Weekly Goal`;
+    } else {
+        tickerEl.textContent = `+${formatGoalCurrency(cashTips, 2)} this shift`;
+    }
+}
+
+function buildMonthlyGoalBadgeHtml(row) {
+    const target = Number(dasherGoalsState && dasherGoalsState.monthlyTarget || 0);
+    if (!row || target <= 0) return '';
+    const earned = activeGoalMetricMode === 'gross'
+        ? Number(row.totalPayNum || 0)
+        : (row.netKeepNum !== undefined ? Number(row.netKeepNum) : Math.max(0, Number(row.totalPayNum || 0) - parseMoneyVal(row.taxes) - parseMoneyVal(row.gas)));
+    if (earned <= 0) return '';
+    const pct = Math.round((earned / target) * 100);
+    const met = pct >= 100;
+    const metricLabel = activeGoalMetricMode === 'gross' ? 'Gross' : 'Net';
+    return `<span class="monthly-goal-badge ${met ? 'met' : 'short'}" title="${escapeHtml(metricLabel)} vs. $${target.toLocaleString('en-US')} monthly goal">${met ? '✅' : '⚠️'} ${pct}%</span>`;
+}
+
+function openEditGoalsModal() {
+    const modal = document.getElementById('editGoalsModal');
+    if (!modal) return;
+
+    goalModalDraftMetric = dasherGoalsState.defaultMetric || 'net';
+    const weeklyInput = document.getElementById('goalInputWeekly');
+    const monthlyInput = document.getElementById('goalInputMonthly');
+    const daysSelect = document.getElementById('goalInputPlannedDays');
+    const syncPill = document.getElementById('goalSyncStatusPill');
+
+    if (weeklyInput) weeklyInput.value = String(dasherGoalsState.weeklyTarget);
+    if (monthlyInput) monthlyInput.value = String(dasherGoalsState.monthlyTarget);
+    if (daysSelect) daysSelect.value = String(dasherGoalsState.plannedDaysPerWeek || 5);
+    if (syncPill) {
+        syncPill.textContent = isAdminUiUnlocked() ? '☁️ Cloud Synced' : '🔐 Sign in to sync';
+    }
+
+    setGoalModalDefaultMetric(goalModalDraftMetric);
+    syncGoalPresetChips();
+    modal.style.display = 'flex';
+}
+
+function closeEditGoalsModal() {
+    const modal = document.getElementById('editGoalsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function setGoalModalDefaultMetric(metric) {
+    goalModalDraftMetric = metric === 'gross' ? 'gross' : 'net';
+    const netBtn = document.getElementById('goalModalMetricNet');
+    const grossBtn = document.getElementById('goalModalMetricGross');
+    if (netBtn) netBtn.classList.toggle('active', goalModalDraftMetric === 'net');
+    if (grossBtn) grossBtn.classList.toggle('active', goalModalDraftMetric === 'gross');
+}
+
+function applyGoalWeeklyPreset(amount) {
+    const weeklyInput = document.getElementById('goalInputWeekly');
+    if (weeklyInput) weeklyInput.value = String(amount);
+    syncGoalPresetChips();
+}
+
+function applyGoalMonthlyPreset(amount) {
+    const monthlyInput = document.getElementById('goalInputMonthly');
+    if (monthlyInput) monthlyInput.value = String(amount);
+    syncGoalPresetChips();
+}
+
+function autoFillMonthlyGoal() {
+    const weeklyInput = document.getElementById('goalInputWeekly');
+    const monthlyInput = document.getElementById('goalInputMonthly');
+    const weeklyVal = parseFloat(weeklyInput && weeklyInput.value) || 0;
+    const computed = Math.round(weeklyVal * 4.33);
+    if (monthlyInput) monthlyInput.value = String(computed);
+    syncGoalPresetChips();
+}
+
+function syncGoalPresetChips() {
+    const wVal = parseFloat((document.getElementById('goalInputWeekly') || {}).value);
+    const mVal = parseFloat((document.getElementById('goalInputMonthly') || {}).value);
+    document.querySelectorAll('#goalWeeklyPresets .goal-preset-chip[data-weekly]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.getAttribute('data-weekly')) === wVal);
+    });
+    document.querySelectorAll('#goalMonthlyPresets .goal-preset-chip[data-monthly]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.getAttribute('data-monthly')) === mVal);
+    });
+}
+
+async function submitEditGoals(event) {
+    event.preventDefault();
+    if (!isAdminUiUnlocked()) {
+        showHqToast('Sign in with Google Admin to save cloud-synced goals.', true);
+        openAdminAuthModal();
+        return;
+    }
+
+    const weeklyVal = parseFloat((document.getElementById('goalInputWeekly') || {}).value);
+    const monthlyVal = parseFloat((document.getElementById('goalInputMonthly') || {}).value);
+    const daysVal = parseInt((document.getElementById('goalInputPlannedDays') || {}).value, 10);
+
+    if (!isFinite(weeklyVal) || weeklyVal < 0 || weeklyVal > 100000) {
+        showHqToast('Weekly goal must be between $0 and $100,000.', true);
+        return;
+    }
+    if (!isFinite(monthlyVal) || monthlyVal < 0 || monthlyVal > 500000) {
+        showHqToast('Monthly goal must be between $0 and $500,000.', true);
+        return;
+    }
+    if (!isFinite(daysVal) || daysVal < 1 || daysVal > 7) {
+        showHqToast('Planned dash days must be between 1 and 7.', true);
+        return;
+    }
+
+    const payload = {
+        weeklyTarget: Math.round(weeklyVal * 100) / 100,
+        monthlyTarget: Math.round(monthlyVal * 100) / 100,
+        defaultMetric: goalModalDraftMetric,
+        plannedDaysPerWeek: daysVal,
+        weekStartDay: 1
+    };
+
+    const saveBtn = document.getElementById('btnSaveGoals');
+    const prevLbl = saveBtn ? saveBtn.textContent : 'Save Goals';
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
+
+    try {
+        const json = await postApiMutation('saveGoals', { goalsJson: JSON.stringify(payload) });
+        if (!json) return;
+        if (json.success && json.goals) {
+            dasherGoalsState = normalizeGoalsObj(json.goals);
+            activeGoalMetricMode = dasherGoalsState.defaultMetric;
+            try {
+                localStorage.setItem(GOALS_CACHE_KEY, JSON.stringify(dasherGoalsState));
+                localStorage.setItem(GOALS_METRIC_KEY, activeGoalMetricMode);
+            } catch (e) {}
+            if (liveVaultData) liveVaultData.goals = dasherGoalsState;
+            syncGoalMetricToggleButtons();
+            renderGoalPaceTracker();
+            if (lastRenderedMonthlyRows.length > 0) renderTable(lastRenderedMonthlyRows);
+            closeEditGoalsModal();
+            showHqToast('Weekly & monthly goals saved to cloud!');
+        } else {
+            showHqToast((json && json.error) || 'Failed to save goals.', true);
+        }
+    } catch (e) {
+        showHqToast('Network error while saving goals.', true);
+    } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = prevLbl; }
+    }
+}
+

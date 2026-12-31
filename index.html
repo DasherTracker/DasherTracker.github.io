@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=7.1.0">
+    <link rel="stylesheet" href="styles.css?v=7.2.0">
     <!-- PapaParse for CSV parsing -->
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -42,7 +42,7 @@
             </div>
         </div>
 
-        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.1.0) -->
+        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.2.0) -->
         <header class="dashboard-header">
             <div class="header-branding">
                 <div class="brand-badge-row">
@@ -51,7 +51,7 @@
                         <h1>Dasher Tracker <span class="hq-header-tag">HQ</span></h1>
                         <div class="header-status-strip">
                             <span class="live-pill"><span class="pulse-dot"></span> Live Vault</span>
-                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.1.0</button>
+                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.2.0</button>
                             <span class="telemetry-pill" id="visitorPill" title="Real-time verified visits"><span class="telemetry-icon">👁️</span> <span id="valVisitorCount">--</span> Views</span>
                             <span id="lastUpdatedTag">• Updating...</span>
                         </div>
@@ -138,6 +138,7 @@
                     <div class="live-shift-status-cluster">
                         <span class="live-shift-badge"><span class="live-red-dot"></span> LIVE SHIFT</span>
                         <span id="liveShiftTimer" class="live-shift-timer">00:00:00</span>
+                        <span id="liveShiftGoalTicker" class="live-shift-goal-ticker">+$0 toward Weekly Goal</span>
                     </div>
                     <div class="live-shift-tap-cluster">
                         <button type="button" id="btnLiveAddDeliv" class="live-tap-btn" onclick="incrementLiveShiftCounter('deliveries')">🛍️ +1 Deliv (<span id="liveDelivCount">0</span>)</button>
@@ -149,6 +150,85 @@
                         <button type="button" id="btnEndLiveShift" class="live-shift-end-btn" onclick="endLiveShiftAndLog()">⏹ End &amp; Log</button>
                         <button type="button" id="btnCancelLiveShift" class="live-shift-discard-btn" onclick="discardLiveShift()" title="Discard live timer" aria-label="Discard live shift timer">✕</button>
                     </div>
+                </div>
+            </section>
+
+            <!-- 0.5. WEEKLY & MONTHLY GOAL PACE TRACKER (v7.2.0) -->
+            <section id="goalPaceSection" class="glass-panel goal-pace-panel" aria-label="Weekly and Monthly Goal Pace Tracker">
+                <div class="goal-pace-header">
+                    <div class="goal-pace-title-group">
+                        <h2><span class="goal-title-emoji" aria-hidden="true">🎯</span> Goal Pace Tracker</h2>
+                    </div>
+                    <div class="goal-pace-controls">
+                        <div class="goal-metric-toggle" role="group" aria-label="Goal earnings metric">
+                            <button type="button" id="goalMetricToggleNet" class="goal-metric-btn active" onclick="setGoalMetricMode('net')">Net Keep</button>
+                            <button type="button" id="goalMetricToggleGross" class="goal-metric-btn" onclick="setGoalMetricMode('gross')">Gross</button>
+                        </div>
+                        <span class="goal-range-pill" id="goalRangePill">Mon–Sun</span>
+                        <span class="goal-streak-pill" id="goalStreakBadge" title="Consecutive prior Mon–Sun weeks meeting goal">🔥 0-Wk Streak</span>
+                        <button type="button" id="btnEditGoals" class="goal-edit-btn" onclick="openEditGoalsModal()">⚙ Edit Goals</button>
+                    </div>
+                </div>
+                <div class="goal-pace-grid">
+                    <!-- Weekly Goal Card -->
+                    <article class="goal-pace-card" id="goalWeekCard">
+                        <div class="goal-card-top">
+                            <span class="goal-card-period" id="goalWeekTitle">THIS WEEK (Mon – Sun)</span>
+                            <span class="goal-status-pill on-track" id="goalWeekStatusPill">On Track</span>
+                        </div>
+                        <div class="goal-card-numbers">
+                            <div class="goal-card-amounts">
+                                <span class="goal-earned" id="goalWeekEarned">$0.00</span>
+                                <span class="goal-target" id="goalWeekTarget">/ $600.00</span>
+                            </div>
+                            <span class="goal-pct emerald" id="goalWeekPct">0.0%</span>
+                        </div>
+                        <div class="goal-bar-wrap">
+                            <div class="goal-bar-track">
+                                <div class="goal-bar-fill week-fill" id="goalWeekBarFill" style="width: 0%;"></div>
+                                <div class="goal-pace-tick" id="goalWeekPaceTick" style="left: 50%;" aria-label="Expected pace marker">
+                                    <span class="goal-pace-tick-label">Pace</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="goal-card-stats">
+                            <div class="goal-stat-item"><span class="goal-stat-lbl">Remaining:</span> <strong id="goalWeekRemaining">$600</strong></div>
+                            <span class="goal-stat-sep" aria-hidden="true">|</span>
+                            <div class="goal-stat-item"><span class="goal-stat-lbl">Need:</span> <strong id="goalWeekNeed">$0/day</strong></div>
+                            <span class="goal-stat-sep" aria-hidden="true">|</span>
+                            <div class="goal-stat-item"><strong id="goalWeekHoursLeft">—</strong></div>
+                        </div>
+                    </article>
+
+                    <!-- Monthly Goal Card -->
+                    <article class="goal-pace-card" id="goalMonthCard">
+                        <div class="goal-card-top">
+                            <span class="goal-card-period" id="goalMonthTitle">THIS MONTH</span>
+                            <span class="goal-status-pill on-track" id="goalMonthStatusPill">On Track</span>
+                        </div>
+                        <div class="goal-card-numbers">
+                            <div class="goal-card-amounts">
+                                <span class="goal-earned" id="goalMonthEarned">$0.00</span>
+                                <span class="goal-target" id="goalMonthTarget">/ $2,400.00</span>
+                            </div>
+                            <span class="goal-pct cyan" id="goalMonthPct">0.0%</span>
+                        </div>
+                        <div class="goal-bar-wrap">
+                            <div class="goal-bar-track">
+                                <div class="goal-bar-fill month-fill" id="goalMonthBarFill" style="width: 0%;"></div>
+                                <div class="goal-pace-tick" id="goalMonthPaceTick" style="left: 50%;" aria-label="Expected pace marker">
+                                    <span class="goal-pace-tick-label">Pace</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="goal-card-stats">
+                            <div class="goal-stat-item"><span class="goal-stat-lbl">Remaining:</span> <strong id="goalMonthRemaining">$2,400</strong></div>
+                            <span class="goal-stat-sep" aria-hidden="true">|</span>
+                            <div class="goal-stat-item"><span class="goal-stat-lbl">Need:</span> <strong id="goalMonthNeed">$0/day</strong></div>
+                            <span class="goal-stat-sep" aria-hidden="true">|</span>
+                            <div class="goal-stat-item"><strong id="goalMonthHoursLeft">—</strong></div>
+                        </div>
+                    </article>
                 </div>
             </section>
 
@@ -729,7 +809,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v7.1.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v7.2.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -1342,9 +1422,86 @@
         </div>
     </div>
 
+    <!-- MODAL 6: EDIT WEEKLY & MONTHLY GOALS (v7.2.0) -->
+    <div id="editGoalsModal" class="hq-modal-overlay" style="display: none;" onclick="if(event.target===this) closeEditGoalsModal()">
+        <div class="hq-modal-card edit-goals-modal-card" role="dialog" aria-modal="true" aria-labelledby="editGoalsModalTitle">
+            <div class="hq-modal-header">
+                <div class="hq-modal-title-group">
+                    <span class="hq-modal-icon">🎯</span>
+                    <div>
+                        <h3 id="editGoalsModalTitle">Edit Weekly &amp; Monthly Goals</h3>
+                        <p class="hq-modal-sub">Weeks run Mon – Sun · Synced across all devices</p>
+                    </div>
+                </div>
+                <button type="button" class="hq-modal-close" onclick="closeEditGoalsModal()" aria-label="Close">&times;</button>
+            </div>
+            <form id="editGoalsForm" onsubmit="submitEditGoals(event)">
+                <div class="hq-modal-body edit-goals-body">
+                    <div class="goal-modal-metric-row">
+                        <span class="goal-modal-label">Default View:</span>
+                        <div class="goal-metric-toggle" role="group" aria-label="Default goal view">
+                            <button type="button" id="goalModalMetricNet" class="goal-metric-btn active" onclick="setGoalModalDefaultMetric('net')">True Net Keep</button>
+                            <button type="button" id="goalModalMetricGross" class="goal-metric-btn" onclick="setGoalModalDefaultMetric('gross')">Gross Earnings</button>
+                        </div>
+                    </div>
+                    <p class="goal-modal-hint">Instant toggle anytime on dashboard</p>
+
+                    <div class="goal-modal-field-block">
+                        <label for="goalInputWeekly" class="goal-modal-field-label">Weekly Target (Mon–Sun)</label>
+                        <div class="goal-currency-input-wrap">
+                            <span class="goal-currency-prefix">$</span>
+                            <input type="number" id="goalInputWeekly" class="hq-input goal-currency-input" min="0" max="100000" step="1" inputmode="decimal" value="600" required oninput="syncGoalPresetChips()">
+                        </div>
+                        <div class="goal-preset-chips" id="goalWeeklyPresets">
+                            <button type="button" class="goal-preset-chip" data-weekly="400" onclick="applyGoalWeeklyPreset(400)">$400</button>
+                            <button type="button" class="goal-preset-chip" data-weekly="500" onclick="applyGoalWeeklyPreset(500)">$500</button>
+                            <button type="button" class="goal-preset-chip active" data-weekly="600" onclick="applyGoalWeeklyPreset(600)">$600</button>
+                            <button type="button" class="goal-preset-chip" data-weekly="750" onclick="applyGoalWeeklyPreset(750)">$750</button>
+                            <button type="button" class="goal-preset-chip" data-weekly="1000" onclick="applyGoalWeeklyPreset(1000)">$1,000</button>
+                        </div>
+                        <div class="goal-planned-days-row">
+                            <label for="goalInputPlannedDays" class="goal-modal-sub-label">Planned Dash Days / Wk:</label>
+                            <select id="goalInputPlannedDays" class="hq-select goal-days-select">
+                                <option value="1">1 day</option>
+                                <option value="2">2 days</option>
+                                <option value="3">3 days</option>
+                                <option value="4">4 days</option>
+                                <option value="5" selected>5 days</option>
+                                <option value="6">6 days</option>
+                                <option value="7">7 days</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="goal-modal-field-block">
+                        <label for="goalInputMonthly" class="goal-modal-field-label">Monthly Target</label>
+                        <div class="goal-currency-input-wrap">
+                            <span class="goal-currency-prefix">$</span>
+                            <input type="number" id="goalInputMonthly" class="hq-input goal-currency-input" min="0" max="500000" step="1" inputmode="decimal" value="2400" required oninput="syncGoalPresetChips()">
+                        </div>
+                        <div class="goal-preset-chips" id="goalMonthlyPresets">
+                            <button type="button" class="goal-preset-chip" data-monthly="1500" onclick="applyGoalMonthlyPreset(1500)">$1,500</button>
+                            <button type="button" class="goal-preset-chip" data-monthly="2000" onclick="applyGoalMonthlyPreset(2000)">$2,000</button>
+                            <button type="button" class="goal-preset-chip active" data-monthly="2400" onclick="applyGoalMonthlyPreset(2400)">$2,400</button>
+                            <button type="button" class="goal-preset-chip" data-monthly="3000" onclick="applyGoalMonthlyPreset(3000)">$3,000</button>
+                            <button type="button" id="btnGoalAutoFillMonthly" class="goal-preset-chip autofill-chip" onclick="autoFillMonthlyGoal()">Auto-fill (Weekly × 4.33)</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="hq-modal-footer edit-goals-footer">
+                    <span class="goal-sync-pill" id="goalSyncStatusPill">☁️ Cloud Synced</span>
+                    <div class="hq-footer-btn-group">
+                        <button type="button" class="hq-clear-btn" onclick="closeEditGoalsModal()">Cancel</button>
+                        <button type="submit" id="btnSaveGoals" class="hq-submit-btn">Save Goals</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script defer src="script.js?v=7.1.0"></script>
+    <script defer src="script.js?v=7.2.0"></script>
 </body>
 </html>

@@ -5476,6 +5476,583 @@ html {
     }
 }
 
+/* ==========================================================================
+   v7.2.0 — WEEKLY & MONTHLY GOAL PACE TRACKER + EDIT GOALS MODAL
+   ========================================================================== */
+.goal-pace-panel {
+    margin-bottom: 1.35rem;
+    padding: 1.25rem 1.4rem;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(155deg, rgba(15, 23, 42, 0.86) 0%, rgba(10, 16, 29, 0.9) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+    backdrop-filter: blur(18px);
+}
+
+.goal-pace-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.05rem;
+}
+
+.goal-pace-title-group h2 {
+    font-family: var(--font-heading);
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--text-main);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+}
+
+.goal-title-emoji {
+    font-size: 1.15rem;
+}
+
+.goal-pace-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.goal-metric-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 10px;
+    background: rgba(8, 12, 20, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.goal-metric-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.34rem 0.72rem;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.goal-metric-btn:hover {
+    color: #f8fafc;
+}
+
+.goal-metric-btn.active {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #052e1e;
+    font-weight: 700;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+}
+
+.goal-range-pill {
+    font-size: 0.73rem;
+    font-weight: 600;
+    color: #cbd5e1;
+    background: rgba(30, 41, 59, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    padding: 0.28rem 0.68rem;
+    white-space: nowrap;
+}
+
+.goal-streak-pill {
+    font-size: 0.73rem;
+    font-weight: 700;
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    border-radius: 999px;
+    padding: 0.28rem 0.7rem;
+    white-space: nowrap;
+}
+
+.goal-edit-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(30, 41, 59, 0.72);
+    color: #f8fafc;
+    font-family: var(--font-body);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.34rem 0.78rem;
+    border-radius: 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.18s ease, background 0.18s ease, transform 0.15s ease;
+}
+
+.goal-edit-btn:hover {
+    border-color: rgba(255, 48, 8, 0.55);
+    background: rgba(255, 48, 8, 0.14);
+    transform: translateY(-1px);
+}
+
+.goal-pace-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.goal-pace-card {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-md);
+    padding: 1.05rem 1.2rem;
+    min-width: 0;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.goal-pace-card:hover {
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+.goal-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.goal-card-period {
+    font-size: 0.73rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.goal-status-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.2rem 0.62rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.goal-status-pill.ahead {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.42);
+}
+
+.goal-status-pill.on-track {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+}
+
+.goal-status-pill.behind {
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.16);
+    border: 1px solid rgba(244, 63, 94, 0.42);
+}
+
+.goal-card-numbers {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.65rem;
+    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.goal-card-amounts {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.goal-earned {
+    font-family: var(--font-heading);
+    font-size: 1.72rem;
+    font-weight: 800;
+    color: #f8fafc;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+}
+
+.goal-target {
+    font-family: var(--font-mono);
+    font-size: 0.92rem;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.goal-pct {
+    font-family: var(--font-heading);
+    font-size: 1.1rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.goal-pct.emerald { color: #34d399; }
+.goal-pct.cyan { color: #38bdf8; }
+.goal-pct.amber { color: #fbbf24; }
+.goal-pct.rose { color: #fb7185; }
+
+.goal-bar-wrap {
+    padding-bottom: 1.15rem;
+    margin-bottom: 0.45rem;
+}
+
+.goal-bar-track {
+    position: relative;
+    height: 11px;
+    border-radius: 999px;
+    background: rgba(51, 65, 85, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    overflow: visible;
+}
+
+.goal-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    max-width: 100%;
+}
+
+.goal-bar-fill.week-fill {
+    background: linear-gradient(90deg, #059669 0%, #34d399 100%);
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+}
+
+.goal-bar-fill.month-fill {
+    background: linear-gradient(90deg, #0284c7 0%, #38bdf8 48%, #34d399 100%);
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.42);
+}
+
+.goal-pace-tick {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: #ffffff;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
+    border-radius: 2px;
+    transform: translateX(-50%);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.goal-pace-tick-label {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: #cbd5e1;
+    white-space: nowrap;
+}
+
+.goal-card-stats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+}
+
+.goal-stat-item strong {
+    color: #e2e8f0;
+    font-weight: 600;
+}
+
+.goal-stat-sep {
+    color: rgba(148, 163, 184, 0.35);
+}
+
+/* Live Shift Cockpit weekly goal ticker */
+.live-shift-goal-ticker {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #fca5a5;
+    background: rgba(255, 48, 8, 0.14);
+    border: 1px solid rgba(255, 48, 8, 0.38);
+    border-radius: 999px;
+    padding: 0.18rem 0.62rem;
+    white-space: nowrap;
+}
+
+/* Monthly Vault Goal Attainment Badge */
+.monthly-goal-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.14rem 0.48rem;
+    white-space: nowrap;
+}
+
+.monthly-goal-badge.met {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+}
+
+.monthly-goal-badge.short {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.36);
+}
+
+/* Edit Weekly & Monthly Goals Modal */
+.edit-goals-modal-card {
+    max-width: 500px;
+    width: calc(100% - 1.5rem);
+}
+
+.edit-goals-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1.05rem;
+}
+
+.goal-modal-metric-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.goal-modal-label,
+.goal-modal-field-label {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.goal-modal-hint {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-top: -0.75rem;
+}
+
+.goal-modal-field-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.52rem;
+    background: rgba(8, 12, 20, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md);
+    padding: 0.85rem 0.95rem;
+}
+
+.goal-currency-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.goal-currency-prefix {
+    position: absolute;
+    left: 0.85rem;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 0.98rem;
+    pointer-events: none;
+}
+
+.goal-currency-input {
+    width: 100%;
+    padding-left: 1.8rem !important;
+    font-family: var(--font-mono);
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.goal-preset-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.goal-preset-chip {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(30, 41, 59, 0.72);
+    color: #cbd5e1;
+    font-family: var(--font-body);
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.28rem 0.62rem;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.goal-preset-chip:hover {
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #ffffff;
+}
+
+.goal-preset-chip.active {
+    border-color: rgba(255, 48, 8, 0.75);
+    background: rgba(255, 48, 8, 0.18);
+    color: #ffb4a2;
+}
+
+.goal-preset-chip.autofill-chip {
+    border-color: rgba(56, 189, 248, 0.38);
+    background: rgba(56, 189, 248, 0.1);
+    color: #7dd3fc;
+}
+
+.goal-preset-chip.autofill-chip:hover {
+    border-color: rgba(56, 189, 248, 0.75);
+    background: rgba(56, 189, 248, 0.2);
+}
+
+.goal-planned-days-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.65rem;
+    margin-top: 0.25rem;
+}
+
+.goal-modal-sub-label {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.goal-days-select {
+    width: auto !important;
+    min-width: 108px;
+    padding: 0.34rem 0.68rem;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+}
+
+.edit-goals-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.goal-sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    border-radius: 999px;
+    padding: 0.24rem 0.68rem;
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    .goal-pace-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .goal-pace-panel {
+        padding: 0.95rem 0.9rem;
+    }
+
+    .goal-pace-header {
+        align-items: flex-start;
+        gap: 0.65rem;
+    }
+
+    .goal-pace-controls {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0.38rem;
+    }
+
+    .goal-metric-btn {
+        font-size: 0.72rem;
+        padding: 0.28rem 0.56rem;
+    }
+
+    .goal-streak-pill {
+        font-size: 0.68rem;
+        padding: 0.24rem 0.52rem;
+    }
+
+    .goal-edit-btn {
+        font-size: 0.72rem;
+        padding: 0.28rem 0.58rem;
+    }
+
+    .goal-range-pill {
+        display: none;
+    }
+
+    .goal-pace-card {
+        padding: 0.88rem 0.92rem;
+    }
+
+    .goal-card-period {
+        font-size: 0.67rem;
+    }
+
+    .goal-earned {
+        font-size: 1.42rem;
+    }
+
+    .goal-target {
+        font-size: 0.82rem;
+    }
+
+    .goal-card-stats {
+        font-size: 0.72rem;
+        gap: 0.28rem;
+    }
+
+    .goal-stat-sep {
+        display: none;
+    }
+
+    .goal-modal-metric-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+
 
 
 
