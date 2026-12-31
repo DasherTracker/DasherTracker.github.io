@@ -1,8 +1,8 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.2.0)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.2.1)
    ========================================================================== */
 
-const APP_VERSION = '7.2.0';
+const APP_VERSION = '7.2.1';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
@@ -378,7 +378,7 @@ async function fetchLiveVaultData() {
                 const localSyncedAt = Number(localStorage.getItem('dasher_vault_synced_at') || 0);
                 const hasLocalShifts = Array.isArray(liveVaultData.shifts) && liveVaultData.shifts.length > 0;
                 const fbNewer = fbJson && Number(fbJson.lastSynced || 0) > localSyncedAt;
-                if (fbJson && Array.isArray(fbJson.shifts) && fbJson.shifts.length > 0 && (!hasLocalShifts || fbNewer)) {
+                if (fbJson && Array.isArray(fbJson.shifts) && fbJson.shifts.length > 0 && (!hasLocalShifts || (fbNewer && fbJson.shifts.length >= liveVaultData.shifts.length))) {
                     liveVaultData = {
                         years: Array.isArray(fbJson.years) && fbJson.years.length > 0 ? fbJson.years : [2026],
                         shifts: fbJson.shifts,
@@ -6056,7 +6056,10 @@ async function confirmDeleteShift(shiftId, startStr) {
 
 function parseGasDateToIso(raw) {
     const s = String(raw || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+    const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (mdy) return `${mdy[3]}-${mdy[1].padStart(2, '0')}-${mdy[2].padStart(2, '0')}`;
     const iso = displayDateToIso(s);
     if (iso) return iso;
     const d = new Date(s);
@@ -6493,12 +6496,18 @@ function formatShortMonthDay(d) {
 
 function parseGasDateObjSafe(raw) {
     if (!raw) return null;
-    const iso = parseGasDateToIso(String(raw));
-    if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-        const d = new Date(`${iso}T12:00:00`);
-        if (!isNaN(d.getTime())) return d;
+    const s = String(raw).trim();
+    const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (ymd) {
+        const d = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 12, 0, 0, 0);
+        return isNaN(d.getTime()) ? null : d;
     }
-    const fallback = new Date(String(raw));
+    const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (mdy) {
+        const d = new Date(Number(mdy[3]), Number(mdy[1]) - 1, Number(mdy[2]), 12, 0, 0, 0);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    const fallback = new Date(s);
     return isNaN(fallback.getTime()) ? null : fallback;
 }
 
@@ -6514,8 +6523,9 @@ function computeGoalEarningsForRange(startMs, endMs, metricMode) {
     });
 
     const totalEarnings = rangeShifts.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+    const totalHours = rangeShifts.reduce((sum, s) => sum + (parseHoursToNumber(String(s.activeHours || '')) || parseHoursToNumber(String(s.hours || '')) || 0), 0);
     if (metricMode === 'gross') {
-        return { earned: totalEarnings, shifts: rangeShifts, totalEarnings, totalGas: 0, totalMiles: 0 };
+        return { earned: totalEarnings, shifts: rangeShifts, shiftCount: rangeShifts.length, totalEarnings, totalGas: 0, totalMiles: 0, estTaxReserve: 0, totalHours };
     }
 
     const rangeGas = allGas.filter(g => {
@@ -6536,7 +6546,7 @@ function computeGoalEarningsForRange(startMs, endMs, metricMode) {
         year: refYear,
         includeExpenses: false
     });
-    return { earned: fin.trueNetKeep, shifts: rangeShifts, totalEarnings, totalGas, totalMiles };
+    return { earned: fin.trueNetKeep, shifts: rangeShifts, shiftCount: rangeShifts.length, totalEarnings, totalGas, totalMiles, estTaxReserve: fin.estTaxReserve, totalHours };
 }
 
 function computeRollingHourlyRate(metricMode) {
@@ -6619,6 +6629,19 @@ function updateGoalCardDom(prefix, cfg) {
     if (titleEl) titleEl.textContent = cfg.title;
     if (earnedEl) earnedEl.textContent = formatGoalCurrency(cfg.earned, 2);
     if (targetEl) targetEl.textContent = `/ ${formatGoalCurrency(cfg.target, 2)}`;
+
+    const breakdownEl = document.getElementById(`${prefix}Breakdown`);
+    if (breakdownEl) {
+        const sc = Number(cfg.shiftCount || 0);
+        const shiftLabel = sc === 1 ? '1 shift' : `${sc} shifts`;
+        if (sc === 0) {
+            breakdownEl.textContent = '0 shifts logged yet';
+        } else if (cfg.metricMode === 'gross') {
+            breakdownEl.textContent = `${shiftLabel} • ${Number(cfg.totalHours || 0).toFixed(1)} hrs on delivery`;
+        } else {
+            breakdownEl.textContent = `${shiftLabel} • Gross ${formatGoalCurrency(cfg.totalEarnings, 2)} − Gas ${formatGoalCurrency(cfg.totalGas, 2)} − Tax ${formatGoalCurrency(cfg.estTaxReserve, 2)}`;
+        }
+    }
 
     const pct = cfg.target > 0 ? (cfg.earned / cfg.target) * 100 : 0;
     if (pctEl) {
@@ -6717,7 +6740,13 @@ function renderGoalPaceTracker() {
         remainingDays: wkRemainingDays,
         rollingRate,
         tone: wkStatus.tone,
-        statusText: wkStatus.statusText
+        statusText: wkStatus.statusText,
+        metricMode: metric,
+        shiftCount: wkData.shiftCount,
+        totalEarnings: wkData.totalEarnings,
+        totalGas: wkData.totalGas,
+        estTaxReserve: wkData.estTaxReserve,
+        totalHours: wkData.totalHours
     });
 
     // Current calendar month
@@ -6741,7 +6770,13 @@ function renderGoalPaceTracker() {
         remainingDays: moRemainingDays,
         rollingRate,
         tone: moStatus.tone,
-        statusText: moStatus.statusText
+        statusText: moStatus.statusText,
+        metricMode: metric,
+        shiftCount: moData.shiftCount,
+        totalEarnings: moData.totalEarnings,
+        totalGas: moData.totalGas,
+        estTaxReserve: moData.estTaxReserve,
+        totalHours: moData.totalHours
     });
 
     const streak = computeWeeklyGoalStreak(now, weeklyTarget, metric);

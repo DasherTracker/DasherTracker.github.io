@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.2.1] - 2026-12-31
+### Fixed
+- Fixed March gas date landing on today in goals.
+- Guarded Vault sync against stale Firebase mirror overwrites.
+
+### Added
+- Added shift count and deduction breakdown on goal cards.
+
 ## [7.2.0] - 2026-12-31
 ### Added
 - Added Weekly and Monthly Goal Pace Tracker cards.

@@ -5710,6 +5710,15 @@ html {
 .goal-pct.amber { color: #fbbf24; }
 .goal-pct.rose { color: #fb7185; }
 
+.goal-card-breakdown {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin: -0.25rem 0 0.65rem;
+    line-height: 1.35;
+    white-space: normal;
+}
+
 .goal-bar-wrap {
     padding-bottom: 1.15rem;
     margin-bottom: 0.45rem;

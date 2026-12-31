@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=7.2.0">
+    <link rel="stylesheet" href="styles.css?v=7.2.1">
     <!-- PapaParse for CSV parsing -->
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -42,7 +42,7 @@
             </div>
         </div>
 
-        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.2.0) -->
+        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.2.1) -->
         <header class="dashboard-header">
             <div class="header-branding">
                 <div class="brand-badge-row">
@@ -51,7 +51,7 @@
                         <h1>Dasher Tracker <span class="hq-header-tag">HQ</span></h1>
                         <div class="header-status-strip">
                             <span class="live-pill"><span class="pulse-dot"></span> Live Vault</span>
-                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.2.0</button>
+                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.2.1</button>
                             <span class="telemetry-pill" id="visitorPill" title="Real-time verified visits"><span class="telemetry-icon">👁️</span> <span id="valVisitorCount">--</span> Views</span>
                             <span id="lastUpdatedTag">• Updating...</span>
                         </div>
@@ -183,6 +183,7 @@
                             </div>
                             <span class="goal-pct emerald" id="goalWeekPct">0.0%</span>
                         </div>
+                        <div class="goal-card-breakdown" id="goalWeekBreakdown"></div>
                         <div class="goal-bar-wrap">
                             <div class="goal-bar-track">
                                 <div class="goal-bar-fill week-fill" id="goalWeekBarFill" style="width: 0%;"></div>
@@ -213,6 +214,7 @@
                             </div>
                             <span class="goal-pct cyan" id="goalMonthPct">0.0%</span>
                         </div>
+                        <div class="goal-card-breakdown" id="goalMonthBreakdown"></div>
                         <div class="goal-bar-wrap">
                             <div class="goal-bar-track">
                                 <div class="goal-bar-fill month-fill" id="goalMonthBarFill" style="width: 0%;"></div>
@@ -809,7 +811,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v7.2.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v7.2.1</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -1502,6 +1504,6 @@
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script defer src="script.js?v=7.2.0"></script>
+    <script defer src="script.js?v=7.2.1"></script>
 </body>
 </html>
