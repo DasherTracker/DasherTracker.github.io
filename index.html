@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=7.2.1">
+    <link rel="stylesheet" href="styles.css?v=7.3.0">
     <!-- PapaParse for CSV parsing -->
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Chart.js for data visualization -->
@@ -42,7 +42,7 @@
             </div>
         </div>
 
-        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.2.1) -->
+        <!-- HEADER & COMMAND BAR (SLIM 1-ROW v7.3.0) -->
         <header class="dashboard-header">
             <div class="header-branding">
                 <div class="brand-badge-row">
@@ -51,7 +51,7 @@
                         <h1>Dasher Tracker <span class="hq-header-tag">HQ</span></h1>
                         <div class="header-status-strip">
                             <span class="live-pill"><span class="pulse-dot"></span> Live Vault</span>
-                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.2.1</button>
+                            <button type="button" id="appVersionPill" class="version-updater-pill" onclick="checkForAppUpdate(true)" title="Check for Dasher Tracker updates">v7.3.0</button>
                             <span class="telemetry-pill" id="visitorPill" title="Real-time verified visits"><span class="telemetry-icon">👁️</span> <span id="valVisitorCount">--</span> Views</span>
                             <span id="lastUpdatedTag">• Updating...</span>
                         </div>
@@ -811,7 +811,7 @@
 
         <!-- FOOTER -->
         <footer class="dashboard-footer">
-            <p>Dasher Tracker HQ <span class="version-badge">v7.2.1</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
+            <p>Dasher Tracker HQ <span class="version-badge">v7.3.0</span> • Multi-Year Delivery Vault &amp; Tax Intelligence</p>
         </footer>
     </main>
 
@@ -849,195 +849,213 @@
     </div>
 
     <!-- ==========================================================================
-         MODAL 2: END-OF-SHIFT LOG (v6.0.0) — one form, one Save Everything
+         MODAL 2: END-OF-SHIFT LOG (v7.3.0) — Option A 1-Screen Express Shift Log
          Modes: new shift | gas-only | edit shift (same form, single source of truth)
          ========================================================================== -->
     <div id="addDataModalOverlay" class="hq-modal-overlay" style="display: none;" onclick="if(event.target===this) closeAddDataModal()">
         <div class="hq-modal-card add-data-modal-card eos-modal-card" role="dialog" aria-modal="true" aria-labelledby="addDataModalTitle" data-eos-mode="shift">
-            <div class="hq-modal-header">
+            <div class="hq-modal-header eos-modal-header">
                 <div class="hq-modal-title-group">
-                    <span class="hq-modal-icon" id="eosModalIcon">⚡</span>
-                    <div>
+                    <span class="hq-modal-icon eos-modal-icon" id="eosModalIcon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                    </span>
+                    <div class="eos-title-stack">
                         <h3 id="addDataModalTitle">End-of-Shift Log</h3>
-                        <p class="hq-modal-sub" id="eosModalSub">Fill in what you have — everything saves together in one tap</p>
+                        <div class="eos-sub-wrap" id="eosModalSubWrap">
+                            <span class="hq-modal-sub" id="shiftVaultTargetBadge">2026 Vault</span>
+                            <span class="hq-modal-sub" id="eosModalSub" style="display:none;"></span>
+                            <span class="eos-draft-pill" id="eosDraftPill" style="display:none;">Cloud Draft Saved</span>
+                        </div>
                     </div>
                 </div>
                 <div class="hq-modal-header-right">
-                    <span class="eos-draft-pill" id="eosDraftPill" style="display:none;">☁️ Cloud draft</span>
-                    <span class="admin-modal-badge" id="eosModeBadge">🔓 Admin Verified</span>
-                    <button type="button" class="hq-modal-close" onclick="closeAddDataModal()" aria-label="Close">&times;</button>
+                    <span class="admin-modal-badge" id="eosModeBadge" style="display:none;">Gas Quick Log</span>
+                    <button type="button" class="hq-modal-close eos-close-btn" onclick="closeAddDataModal()" aria-label="Close">&times;</button>
                 </div>
             </div>
 
-            <form id="eosForm" class="eos-layout" novalidate onsubmit="submitEndOfShift(event)" oninput="onEosFormInput()" onchange="onEosFormInput()" onkeydown="onEosFormKeyDown(event)">
+            <form id="eosForm" class="eos-layout" novalidate onsubmit="submitEndOfShift(event)" oninput="onEosFormInput(event)" onchange="onEosFormInput(event)" onkeydown="onEosFormKeyDown(event)">
                 <input type="hidden" id="editShiftIdInput">
                 <input type="hidden" id="editShiftYearInput">
                 <input type="hidden" id="editShiftMonthInput">
                 <input type="hidden" id="editShiftOldStartInput">
 
-                <!-- STEP RAIL (sticky left on desktop, top strip on mobile) -->
-                <nav class="eos-rail" aria-label="Sections">
-                    <button type="button" class="eos-rail-step" data-target="time" onclick="eosJumpTo('time')"><span class="eos-step-dot">1</span><span>Time &amp; Distance</span></button>
-                    <button type="button" class="eos-rail-step" data-target="earn" onclick="eosJumpTo('earn')"><span class="eos-step-dot">2</span><span>Earnings</span></button>
-                    <button type="button" class="eos-rail-step" data-target="misc" onclick="eosJumpTo('misc')"><span class="eos-step-dot">3</span><span>Reimb. &amp; Bonuses</span></button>
-                    <button type="button" class="eos-rail-step" data-target="gas" onclick="eosJumpTo('gas')"><span class="eos-step-dot">4</span><span>Gas</span></button>
-                    <button type="button" class="eos-rail-step" data-target="expense" onclick="eosJumpTo('expense')"><span class="eos-step-dot">5</span><span>Expenses</span></button>
-                    <button type="button" class="eos-rail-step" data-target="ratings" onclick="eosJumpTo('ratings')"><span class="eos-step-dot">6</span><span>Ratings</span></button>
-                    <button type="button" class="eos-rail-step" data-target="all" onclick="eosJumpTo('all')"><span class="eos-step-dot">📋</span><span>All Sections</span></button>
-                </nav>
-
             <div class="hq-modal-body eos-body" id="eosBody">
-                <div id="hqFormShift">
-                  <section class="eos-card" id="eosSecTime" data-sec="time">
-                    <button type="button" class="eos-card-head" onclick="toggleEosCard('time')">
-                        <span class="eos-card-title">🕐 Time &amp; Distance</span>
-                        <span class="eos-chip" id="eosChipTime"></span>
-                        <span class="eos-caret">▾</span>
-                    </button>
+                <div id="hqFormShift" class="eos-express-grid">
+                  <!-- LEFT CARD: TIME & DISTANCE -->
+                  <section class="eos-card eos-core-card" id="eosSecTime" data-sec="time">
+                    <div class="eos-card-head eos-static-head">
+                        <span class="eos-head-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                        </span>
+                        <span class="eos-card-title">Time &amp; Distance</span>
+                    </div>
                     <div class="eos-card-body">
-                    <div class="hq-form-grid-3">
-                        <div class="hq-field-group">
-                            <label for="shiftStartInput">Start Date & Time</label>
-                            <input type="datetime-local" id="shiftStartInput" class="hq-input" required oninput="recalcShiftPreview()">
-                        </div>
-                        <div class="hq-field-group">
-                            <label for="shiftEndInput">End Date & Time</label>
-                            <input type="datetime-local" id="shiftEndInput" class="hq-input" required oninput="recalcShiftPreview()">
-                        </div>
-                        <div class="hq-field-group">
-                            <label for="shiftActiveHoursInput">Active Hours (HH:MM) <span class="auto-calc-hint" id="shiftTotalHrsHint">Total: 0:00</span></label>
-                            <input type="text" id="shiftActiveHoursInput" class="hq-input" placeholder="e.g. 5:36" required oninput="recalcShiftPreview()">
-                        </div>
-                    </div>
-
-                    <div id="shiftDurationWarningBanner" class="eos-duration-warning" style="display:none;">
-                        <span id="shiftDurationWarningText"></span>
-                        <label class="eos-confirm-long-label"><input type="checkbox" id="shiftAllowLongDurationChk"> Confirm shift over 24 hours</label>
-                    </div>
-
-                    <div class="hq-form-grid-3">
-                        <div class="hq-field-group">
-                            <label for="shiftMilesInput">Miles Driven</label>
-                            <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftMilesInput" class="hq-input" placeholder="e.g. 84.5 (or 0 to merge later)" required oninput="recalcShiftPreview()">
-                            <div id="eosSameDayMilesHint" class="eos-sameday-hint" style="display: none;"></div>
-                        </div>
-                        <div class="hq-field-group">
-                            <label for="shiftDeliveriesInput">Deliveries (#)</label>
-                            <input type="number" step="1" min="0" inputmode="numeric" id="shiftDeliveriesInput" class="hq-input" placeholder="e.g. 16" required oninput="recalcShiftPreview()">
-                        </div>
-                        <div class="hq-field-group">
-                            <label for="shiftNoTipsInput"># of No-Tip Orders</label>
-                            <input type="number" step="1" min="0" inputmode="numeric" id="shiftNoTipsInput" class="hq-input" value="0" oninput="recalcShiftPreview()">
-                        </div>
-                    </div>
-                    </div>
-                  </section>
-
-                  <section class="eos-card" id="eosSecEarn" data-sec="earn">
-                    <button type="button" class="eos-card-head" onclick="toggleEosCard('earn')">
-                        <span class="eos-card-title">💰 Earnings</span>
-                        <span class="eos-chip" id="eosChipEarn"></span>
-                        <span class="eos-caret">▾</span>
-                    </button>
-                    <div class="eos-card-body">
-                    <div class="hq-form-grid-2">
-                        <div class="hq-field-group">
-                            <label for="shiftBasePayInput">Base Pay ($)</label>
-                            <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftBasePayInput" class="hq-input" placeholder="e.g. 59.95" required oninput="recalcShiftPreview()">
-                        </div>
-                        <div class="hq-field-group">
-                            <label for="shiftTipsInput">In-App Tips ($)</label>
-                            <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftTipsInput" class="hq-input" placeholder="e.g. 42.50" required oninput="recalcShiftPreview()">
-                        </div>
-                    </div>
-                    <input type="hidden" id="shiftCashTipsInput" value="0.00">
-                    <div class="offapp-tips-subcard" id="offAppTipsSubcard">
-                        <div class="offapp-tips-header">
-                            <span class="offapp-tips-title">💸 Off-App Tips <span class="offapp-tips-hint">(Cash, Cash App, Venmo, Apple Pay…)</span></span>
-                            <span class="offapp-tips-subtotal" id="offAppTipsSubtotalChip">$0.00</span>
-                        </div>
-                        <div id="offAppTipsRowsContainer" class="offapp-tips-rows">
-                            <div class="offapp-tip-row">
-                                <select class="hq-input offapp-method-select" aria-label="Off-App Tip Method" onchange="recalcShiftPreview()">
-                                    <option value="Cash">💵 Cash</option>
-                                    <option value="Cash App">💚 Cash App</option>
-                                    <option value="Venmo">💙 Venmo</option>
-                                    <option value="Apple Pay">🍎 Apple Pay</option>
-                                    <option value="Zelle">💜 Zelle</option>
-                                    <option value="PayPal">🅿️ PayPal</option>
-                                    <option value="Other">✨ Other</option>
-                                </select>
-                                <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
-                                <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
-                                <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
+                        <div class="eos-fields-2col">
+                            <div class="hq-field-group">
+                                <label for="shiftStartInput">Start Date &amp; Time</label>
+                                <input type="datetime-local" id="shiftStartInput" class="hq-input" required oninput="recalcShiftPreview()">
+                            </div>
+                            <div class="hq-field-group">
+                                <label for="shiftEndInput">End Date &amp; Time</label>
+                                <input type="datetime-local" id="shiftEndInput" class="hq-input" required oninput="recalcShiftPreview()">
+                            </div>
+                            <div class="hq-field-group">
+                                <label for="shiftActiveHoursInput">Active Time (HH:MM) <span class="auto-calc-hint eos-total-pill" id="shiftTotalHrsHint">Total 0:00</span></label>
+                                <input type="text" id="shiftActiveHoursInput" class="hq-input" placeholder="e.g. 3:52" required oninput="recalcShiftPreview()">
+                            </div>
+                            <div class="hq-field-group">
+                                <label for="shiftMilesInput">Miles Driven</label>
+                                <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftMilesInput" class="hq-input" placeholder="e.g. 62.4" required oninput="recalcShiftPreview()">
+                                <div id="eosSameDayMilesHint" class="eos-sameday-hint" style="display: none;"></div>
+                            </div>
+                            <div class="hq-field-group">
+                                <label for="shiftDeliveriesInput">Deliveries</label>
+                                <input type="number" step="1" min="0" inputmode="numeric" id="shiftDeliveriesInput" class="hq-input" placeholder="e.g. 14" required oninput="recalcShiftPreview()">
+                            </div>
+                            <div class="hq-field-group">
+                                <label for="shiftNoTipsInput">No-Tip Orders</label>
+                                <input type="number" step="1" min="0" inputmode="numeric" id="shiftNoTipsInput" class="hq-input" value="0" oninput="recalcShiftPreview()">
                             </div>
                         </div>
-                        <button type="button" id="addOffAppTipBtn" class="hq-add-row-btn" onclick="addOffAppTipRow()">＋ Add Off-App Tip</button>
-                    </div>
+
+                        <div id="shiftDurationWarningBanner" class="eos-duration-warning" style="display:none;">
+                            <span id="shiftDurationWarningText"></span>
+                            <label class="eos-confirm-long-label"><input type="checkbox" id="shiftAllowLongDurationChk"> Confirm shift over 24 hours</label>
+                        </div>
                     </div>
                   </section>
 
-                  <section class="eos-card" id="eosSecMisc" data-sec="misc">
-                    <button type="button" class="eos-card-head" onclick="toggleEosCard('misc')">
-                        <span class="eos-card-title">💵 Reimbursements &amp; Bonuses</span>
-                        <span class="eos-chip" id="eosChipMisc"></span>
-                        <span class="eos-caret">▾</span>
-                    </button>
+                  <!-- RIGHT CARD: EARNINGS & EXTRAS -->
+                  <section class="eos-card eos-core-card" id="eosSecEarn" data-sec="earn">
+                    <div class="eos-card-head eos-static-head">
+                        <span class="eos-head-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                        </span>
+                        <span class="eos-card-title">Earnings &amp; Extras</span>
+                    </div>
                     <div class="eos-card-body">
-                    <!-- DEDICATED MISC / EXTRA PAY BREAKDOWN SECTION (DROPDOWN + DATE + NOTE) -->
-                    <div class="misc-pay-subcard">
-                        <div class="misc-pay-header">
-                            <div class="misc-pay-title-wrap">
-                                <span class="misc-badge-icon">⚡</span>
-                                <div>
-                                    <h4>Misc / Extra Pay Breakdown (Reimbursements & Bonuses)</h4>
-                                    <p>Select why you received extra pay on this shift so your Vault always tracks the exact reason</p>
+                        <div class="eos-fields-2col">
+                            <div class="hq-field-group">
+                                <label for="shiftBasePayInput">Base Pay ($)</label>
+                                <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftBasePayInput" class="hq-input" placeholder="e.g. 64.50" required oninput="recalcShiftPreview()">
+                            </div>
+                            <div class="hq-field-group">
+                                <label for="shiftTipsInput">In-App Tips ($)</label>
+                                <input type="number" step="0.01" min="0" inputmode="decimal" id="shiftTipsInput" class="hq-input" placeholder="e.g. 78.25" required oninput="recalcShiftPreview()">
+                            </div>
+                        </div>
+                        <input type="hidden" id="shiftCashTipsInput" value="0.00">
+
+                        <div class="eos-card-divider"></div>
+
+                        <div class="eos-extras-btn-row">
+                            <button type="button" id="eosToggleOffAppBtn" class="eos-inline-add-btn" onclick="toggleEosSubpanel('offapp')">+ Off-App Tip</button>
+                            <button type="button" id="eosToggleMiscBtn" class="eos-inline-add-btn" onclick="toggleEosSubpanel('misc')">+ Bonus / Reimb.</button>
+                        </div>
+
+                        <div id="eosExtrasSummaryChips" class="eos-extras-chips" aria-live="polite" style="display:none;"></div>
+
+                        <!-- Collapsible Drawer: Off-App Tips -->
+                        <div class="offapp-tips-subcard eos-inline-drawer" id="offAppTipsSubcard" style="display:none;">
+                            <div class="offapp-tips-header">
+                                <span class="offapp-tips-title">Off-App Tips <span class="offapp-tips-hint">(Cash, Cash App, Venmo…)</span></span>
+                                <div class="eos-drawer-head-right">
+                                    <span class="offapp-tips-subtotal" id="offAppTipsSubtotalChip">$0.00</span>
+                                    <button type="button" class="eos-drawer-hide-btn" onclick="toggleEosSubpanel('offapp', false)">Hide</button>
                                 </div>
                             </div>
-                            <button type="button" class="add-misc-row-btn" onclick="addMiscPayRow()">+ Add Another Misc Item</button>
-                        </div>
-
-                        <div id="miscPayRowsContainer" class="misc-rows-container">
-                            <div class="misc-pay-row" data-row-idx="0">
-                                <div class="hq-field-group">
-                                    <label>Misc Type Dropdown</label>
-                                    <select class="hq-select misc-type-select" onchange="recalcShiftPreview()">
-                                        <option value="">None ($0.00)</option>
-                                        <option value="💵 Reimbursement">💵 Reimbursement (Closed Store / Half-Pay)</option>
-                                        <option value="⚡ Peak Pay / Bonus">⚡ Peak Pay / Challenge Bonus</option>
-                                        <option value="📦 Extra Delivery Fee">📦 Extra Delivery Fee</option>
-                                        <option value="🎉 Other Misc Pay">🎉 Other Misc Pay</option>
+                            <div id="offAppTipsRowsContainer" class="offapp-tips-rows">
+                                <div class="offapp-tip-row">
+                                    <select class="hq-input offapp-method-select" aria-label="Off-App Tip Method" onchange="recalcShiftPreview()">
+                                        <option value="Cash">💵 Cash</option>
+                                        <option value="Cash App">💚 Cash App</option>
+                                        <option value="Venmo">💙 Venmo</option>
+                                        <option value="Apple Pay">🍎 Apple Pay</option>
+                                        <option value="Zelle">💜 Zelle</option>
+                                        <option value="PayPal">🅿️ PayPal</option>
+                                        <option value="Other">✨ Other</option>
                                     </select>
+                                    <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
+                                    <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
+                                    <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
                                 </div>
-                                <div class="hq-field-group">
-                                    <label>📅 Date</label>
-                                    <input type="date" class="hq-input misc-date-input" oninput="this.dataset.touched='1'; recalcShiftPreview()">
+                            </div>
+                            <button type="button" id="addOffAppTipBtn" class="hq-add-row-btn" onclick="addOffAppTipRow()">＋ Add Another Tip</button>
+                        </div>
+
+                        <!-- Collapsible Drawer: Reimbursements & Bonuses -->
+                        <div class="misc-pay-subcard eos-inline-drawer" id="eosSecMisc" data-sec="misc" style="display:none;">
+                            <div class="misc-pay-header">
+                                <div class="misc-pay-title-wrap">
+                                    <div>
+                                        <h4>Bonus / Reimbursement</h4>
+                                        <p>Track peak pay, half-pay, or extra delivery fees</p>
+                                    </div>
                                 </div>
-                                <div class="hq-field-group">
-                                    <label>Misc Amount ($)</label>
-                                    <input type="number" step="0.01" min="0" class="hq-input misc-amount-input" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
+                                <div class="eos-drawer-head-right">
+                                    <button type="button" class="add-misc-row-btn" onclick="addMiscPayRow()">+ Add Row</button>
+                                    <button type="button" class="eos-drawer-hide-btn" onclick="toggleEosSubpanel('misc', false)">Hide</button>
                                 </div>
-                                <div class="hq-field-group misc-note-group">
-                                    <label>Misc Reason / Note</label>
-                                    <input type="text" class="hq-input misc-note-input" placeholder="e.g. Closed store half-pay ($6.75) or Peak Pay promo" oninput="recalcShiftPreview()">
+                            </div>
+
+                            <div id="miscPayRowsContainer" class="misc-rows-container">
+                                <div class="misc-pay-row" data-row-idx="0">
+                                    <div class="hq-field-group">
+                                        <label>Type</label>
+                                        <select class="hq-select misc-type-select" onchange="recalcShiftPreview()">
+                                            <option value="">None ($0.00)</option>
+                                            <option value="💵 Reimbursement">💵 Reimbursement (Closed Store / Half-Pay)</option>
+                                            <option value="⚡ Peak Pay / Bonus">⚡ Peak Pay / Challenge Bonus</option>
+                                            <option value="📦 Extra Delivery Fee">📦 Extra Delivery Fee</option>
+                                            <option value="🎉 Other Misc Pay">🎉 Other Misc Pay</option>
+                                        </select>
+                                    </div>
+                                    <div class="hq-field-group">
+                                        <label>Date</label>
+                                        <input type="date" class="hq-input misc-date-input" oninput="this.dataset.touched='1'; recalcShiftPreview()">
+                                    </div>
+                                    <div class="hq-field-group">
+                                        <label>Amount ($)</label>
+                                        <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input misc-amount-input" value="0.00" placeholder="0.00" oninput="recalcShiftPreview()">
+                                    </div>
+                                    <div class="hq-field-group misc-note-group">
+                                        <label>Reason / Note</label>
+                                        <input type="text" class="hq-input misc-note-input" placeholder="e.g. Closed store half-pay" oninput="recalcShiftPreview()">
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
                     </div>
                   </section>
                 </div>
 
-                <!-- SECTION 4: GAS FILL-UP (OPTIONAL TOGGLE) -->
-                <section class="eos-card collapsed" id="eosSecGas" data-sec="gas">
-                    <div class="eos-card-head" onclick="if(event.target.tagName!=='INPUT') toggleEosCard('gas')">
+                <!-- OPTIONAL ADD-ON PILL BAR (hidden in gas & edit modes) -->
+                <div class="eos-optional-bar" id="eosOptionalBar">
+                    <span class="eos-optional-label">Optional:</span>
+                    <button type="button" class="eos-opt-pill" id="eosPillGas" onclick="toggleEosOptionalPill('gas')" aria-pressed="false">
+                        <span>+ ⛽ Add Gas</span>
+                        <span class="eos-opt-pill-badge" id="eosPillGasBadge" style="display:none;"></span>
+                    </button>
+                    <button type="button" class="eos-opt-pill" id="eosPillExpense" onclick="toggleEosOptionalPill('expense')" aria-pressed="false">
+                        <span>+ 🎒 Add Expense</span>
+                        <span class="eos-opt-pill-badge" id="eosPillExpenseBadge" style="display:none;"></span>
+                    </button>
+                    <button type="button" class="eos-opt-pill" id="eosPillRatings" onclick="toggleEosOptionalPill('ratings')" aria-pressed="false">
+                        <span>+ ⭐ Update Ratings</span>
+                        <span class="eos-opt-pill-badge" id="eosPillRatingsBadge" style="display:none;"></span>
+                    </button>
+                    <!-- Hidden synced checkboxes for draft/submit compatibility -->
+                    <input type="checkbox" id="eosToggleGas" class="sr-only" tabindex="-1" aria-hidden="true" onchange="onEosToggleSection('gas', this.checked)">
+                    <input type="checkbox" id="eosToggleExpense" class="sr-only" tabindex="-1" aria-hidden="true" onchange="onEosToggleSection('expense', this.checked)">
+                    <input type="checkbox" id="eosToggleRatings" class="sr-only" tabindex="-1" aria-hidden="true" onchange="onEosToggleSection('ratings', this.checked)">
+                </div>
+
+                <!-- OPTIONAL DRAWER: GAS FILL-UP -->
+                <section class="eos-card eos-opt-card" id="eosSecGas" data-sec="gas" style="display:none;">
+                    <div class="eos-card-head eos-opt-card-head">
                         <span class="eos-card-title">⛽ Gas Fill-Up</span>
-                        <span class="eos-chip" id="eosChipGas">Optional — off</span>
-                        <label class="eos-switch-label" onclick="event.stopPropagation()">
-                            <input type="checkbox" id="eosToggleGas" onchange="onEosToggleSection('gas', this.checked)">
-                            <span>Did you get gas?</span>
-                        </label>
-                        <span class="eos-caret">▾</span>
+                        <button type="button" class="eos-drawer-hide-btn eos-opt-hide-btn" id="eosHideGasBtn" onclick="toggleEosOptionalPill('gas', false)">&times; Hide</button>
                     </div>
                     <div class="eos-card-body" id="hqFormGas">
                         <div class="bulk-entry-subcard gas-bulk-subcard">
@@ -1107,16 +1125,11 @@
                     </div>
                 </section>
 
-                <!-- SECTION 5: GEAR & VEHICLE UPKEEP (OPTIONAL TOGGLE) -->
-                <section class="eos-card collapsed" id="eosSecExpense" data-sec="expense">
-                    <div class="eos-card-head" onclick="if(event.target.tagName!=='INPUT') toggleEosCard('expense')">
+                <!-- OPTIONAL DRAWER: GEAR & VEHICLE UPKEEP -->
+                <section class="eos-card eos-opt-card" id="eosSecExpense" data-sec="expense" style="display:none;">
+                    <div class="eos-card-head eos-opt-card-head">
                         <span class="eos-card-title">🎒 Expenses &amp; Upkeep</span>
-                        <span class="eos-chip" id="eosChipExpense">Optional — off</span>
-                        <label class="eos-switch-label" onclick="event.stopPropagation()">
-                            <input type="checkbox" id="eosToggleExpense" onchange="onEosToggleSection('expense', this.checked)">
-                            <span>Add expense?</span>
-                        </label>
-                        <span class="eos-caret">▾</span>
+                        <button type="button" class="eos-drawer-hide-btn eos-opt-hide-btn" onclick="toggleEosOptionalPill('expense', false)">&times; Hide</button>
                     </div>
                     <div class="eos-card-body" id="hqFormExpense">
                         <div class="bulk-entry-subcard expense-bulk-subcard">
@@ -1124,7 +1137,7 @@
                                 <div class="misc-pay-title-wrap">
                                     <span class="misc-badge-icon">🎒</span>
                                     <div>
-                                        <h4>Gear & Vehicle Maintenance Ledger (Single or Bulk Entry)</h4>
+                                        <h4>Gear &amp; Vehicle Maintenance Ledger (Single or Bulk Entry)</h4>
                                         <p>Enter one item or click <strong>+ Add Expense Row</strong> / <strong>+ Add 5 Rows</strong> to log multiple tax-deductible items in bulk</p>
                                     </div>
                                 </div>
@@ -1143,7 +1156,7 @@
                                     <div class="hq-field-group">
                                         <label for="expCategoryInput">Category (Col B)</label>
                                         <select id="expCategoryInput" class="hq-select exp-category-input" onchange="recalcExpensePreview()">
-                                            <option value="Gear">🎒 Gear & Supplies</option>
+                                            <option value="Gear">🎒 Gear &amp; Supplies</option>
                                             <option value="Vehicle Maintenance">🛞 Vehicle Maintenance</option>
                                         </select>
                                     </div>
@@ -1153,7 +1166,7 @@
                                     </div>
                                     <div class="hq-field-group">
                                         <label for="expDescInput">Description / Notes</label>
-                                        <input type="text" id="expDescInput" class="hq-input exp-desc-input" placeholder="e.g. Mobil 1 0W-20 & filter" oninput="recalcExpensePreview()">
+                                        <input type="text" id="expDescInput" class="hq-input exp-desc-input" placeholder="e.g. Mobil 1 0W-20 &amp; filter" oninput="recalcExpensePreview()">
                                     </div>
                                     <div class="hq-field-group">
                                         <label for="expCostInput">Cost ($)</label>
@@ -1165,7 +1178,7 @@
 
                         <div class="hq-live-preview-bar bulk-summary-bar3">
                             <div class="preview-metric">
-                                <span class="preview-label">🎒 Gear & Supplies Subtotal</span>
+                                <span class="preview-label">🎒 Gear &amp; Supplies Subtotal</span>
                                 <span class="preview-val cyan" id="previewExpGearTotal">$0.00</span>
                             </div>
                             <div class="preview-metric">
@@ -1180,16 +1193,11 @@
                     </div>
                 </section>
 
-                <!-- SECTION 6: PRESTIGE RATINGS & COMPLIMENTS (OPTIONAL TOGGLE, COLLAPSED BY DEFAULT) -->
-                <section class="eos-card collapsed" id="eosSecRatings" data-sec="ratings">
-                    <div class="eos-card-head" onclick="if(event.target.tagName!=='INPUT') toggleEosCard('ratings')">
+                <!-- OPTIONAL DRAWER: PRESTIGE RATINGS & COMPLIMENTS -->
+                <section class="eos-card eos-opt-card" id="eosSecRatings" data-sec="ratings" style="display:none;">
+                    <div class="eos-card-head eos-opt-card-head">
                         <span class="eos-card-title">⭐ Dasher Ratings</span>
-                        <span class="eos-chip" id="eosChipRatings">Optional — off</span>
-                        <label class="eos-switch-label" onclick="event.stopPropagation()">
-                            <input type="checkbox" id="eosToggleRatings" onchange="onEosToggleSection('ratings', this.checked)">
-                            <span>Update ratings?</span>
-                        </label>
-                        <span class="eos-caret">▾</span>
+                        <button type="button" class="eos-drawer-hide-btn eos-opt-hide-btn" onclick="toggleEosOptionalPill('ratings', false)">&times; Hide</button>
                     </div>
                     <div class="eos-card-body" id="hqFormRatings">
                         <div class="hq-form-grid-3">
@@ -1248,7 +1256,7 @@
                                 <input type="number" step="1" id="compFriendlyInput" class="hq-input">
                             </div>
                             <div class="hq-field-group">
-                                <label for="compAboveInput">🚀 Above & Beyond</label>
+                                <label for="compAboveInput">🚀 Above &amp; Beyond</label>
                                 <input type="number" step="1" id="compAboveInput" class="hq-input">
                             </div>
                         </div>
@@ -1256,43 +1264,32 @@
                 </section>
             </div>
 
-            <!-- STICKY BOTTOM LIVE SUMMARY & SAVE EVERYTHING BAR -->
+            <!-- SLEEK SINGLE-ROW UNIFIED STICKY FOOTER -->
             <div class="eos-sticky-footer">
                 <div class="eos-validation-banner" id="eosValidationBanner" style="display:none;"></div>
-                <div class="hq-live-preview-bar eos-summary-bar">
-                    <div class="preview-metric">
-                        <span class="preview-label">💰 Gross</span>
-                        <span class="preview-val emerald" id="previewShiftTotal">$0.00</span>
+                <div class="eos-footer-unified">
+                    <div class="eos-kpi-strip" aria-live="polite">
+                        <span class="eos-kpi-item"><span class="eos-kpi-label">Gross</span> <strong class="eos-kpi-val" id="previewShiftTotal">$0.00</strong></span>
+                        <span class="eos-kpi-dot" aria-hidden="true">·</span>
+                        <span class="eos-kpi-item"><span class="eos-kpi-label">$/Hr</span> <strong class="eos-kpi-val" id="previewShiftHourly">$0.00</strong></span>
+                        <span class="eos-kpi-dot" aria-hidden="true">·</span>
+                        <span class="eos-kpi-item"><span class="eos-kpi-label">Tax &amp; Gas</span> <strong class="eos-kpi-val" id="eosFooterTaxAndGas" title="Est. Tax $0.00 · Gas $0.00 · IRS Mileage $0.00">$0.00</strong></span>
+                        <span class="eos-kpi-dot" aria-hidden="true">·</span>
+                        <span class="eos-kpi-net-pill"><span class="eos-kpi-net-label">Net Keep</span> <strong id="eosFooterNet">$0.00</strong></span>
+                        <!-- Hidden compatibility hooks for legacy JS references -->
+                        <span class="sr-only" id="previewShiftTaxes">$0.00</span>
+                        <span class="sr-only" id="previewShiftDeduction">$0.00</span>
+                        <span class="sr-only" id="eosFooterGas">$0.00</span>
                     </div>
-                    <div class="preview-metric">
-                        <span class="preview-label">⚡ $/Hr</span>
-                        <span class="preview-val cyan" id="previewShiftHourly">$0.00 / hr</span>
-                    </div>
-                    <div class="preview-metric">
-                        <span class="preview-label">🧾 Est. Tax</span>
-                        <span class="preview-val amber" id="previewShiftTaxes">$0.00</span>
-                    </div>
-                    <div class="preview-metric">
-                        <span class="preview-label">🛡️ IRS Mileage</span>
-                        <span class="preview-val purple" id="previewShiftDeduction">$0.00</span>
-                    </div>
-                    <div class="preview-metric">
-                        <span class="preview-label">⛽ Gas</span>
-                        <span class="preview-val" id="eosFooterGas" style="color:#fb7185;">$0.00</span>
-                    </div>
-                    <div class="preview-metric">
-                        <span class="preview-label">🏦 Net Keep</span>
-                        <span class="preview-val emerald" id="eosFooterNet">$0.00</span>
-                    </div>
-                </div>
-                <div class="hq-modal-footer eos-footer-actions">
-                    <span class="vault-target-indicator" id="shiftVaultTargetBadge">🏛️ Target: 2026 Vault</span>
-                    <div class="hq-footer-btn-group">
-                        <button type="button" id="eosPrevStepBtn" class="hq-clear-btn eos-step-nav-btn" onclick="eosStepRelative(-1)">← Back</button>
-                        <button type="button" id="eosNextStepBtn" class="hq-clear-btn eos-step-nav-btn eos-next-btn" onclick="eosStepRelative(1)">Next: Earnings →</button>
-                        <button type="button" id="clearShiftFormBtn" class="hq-clear-btn" onclick="resetEndOfShiftAll(true)">🧹 Clear</button>
-                        <button type="button" id="saveDraftBtn" class="hq-clear-btn" onclick="saveEosDraft(true)">☁️ Save Draft</button>
-                        <button type="submit" id="submitShiftBtn" class="hq-submit-btn">🚀 Save Everything</button>
+                    <div class="eos-footer-btns">
+                        <button type="button" id="clearShiftFormBtn" class="eos-trash-btn" onclick="resetEndOfShiftAll(true)" aria-label="Clear form" title="Reset form">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+                        </button>
+                        <button type="button" id="saveDraftBtn" class="eos-draft-btn" onclick="saveEosDraft(true)">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path></svg>
+                            <span id="saveDraftBtnText">Save Draft</span>
+                        </button>
+                        <button type="submit" id="submitShiftBtn" class="hq-submit-btn eos-submit-btn">Save Shift</button>
                     </div>
                 </div>
             </div>
@@ -1504,6 +1501,6 @@
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div id="hqToastContainer" class="hq-toast-container"></div>
 
-    <script defer src="script.js?v=7.2.1"></script>
+    <script defer src="script.js?v=7.3.0"></script>
 </body>
 </html>

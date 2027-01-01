@@ -1,5 +1,15 @@
 # Changelog
 
+## [7.3.0] - 2027-01-01
+### Improved
+- Redesigned End-of-Shift Log into sleek 1-screen Express layout.
+- Replaced sidebar wizard with side-by-side Time and Earnings cards.
+- Collapsed off-app tips and bonuses behind inline drawer buttons.
+- Added removable live summary chips for entered extras.
+- Replaced optional toggles with one-click bottom pill bar.
+- Unified footer into single row with Net Keep pill.
+- Brightened dark-mode date picker calendar icons for readability.
+
 ## [7.2.1] - 2026-12-31
 ### Fixed
 - Fixed March gas date landing on today in goals.

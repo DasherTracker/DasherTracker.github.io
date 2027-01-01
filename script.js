@@ -1,8 +1,8 @@
 /* ==========================================================================
-   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.2.1)
+   DASHER TRACKER HQ — MULTI-YEAR VAULT & COMMAND ENGINE (v7.3.0)
    ========================================================================== */
 
-const APP_VERSION = '7.2.1';
+const APP_VERSION = '7.3.0';
 const AUTO_RELOAD_TS_KEY = 'dasher_last_auto_reload_ts';
 let appUpdateDetectedVersion = null;
 let appUpdateBannerDismissed = false;
@@ -3205,9 +3205,12 @@ function resetExpenseFormClean() {
 }
 
 let currentEosMode = 'shift'; // 'shift' | 'gas' | 'edit'
-let activeRailSec = 'time';
 let isRestoringEosDraft = false;
 const EOS_DRAFT_KEY = 'dasher_eos_draft_v6';
+
+const EOS_LIGHTNING_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+const EOS_GAS_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"></path><path d="M13 10h2a2 2 0 0 1 2 2v5a2 2 0 0 0 4 0v-7l-3-3"></path><line x1="2" y1="22" x2="14" y2="22"></line><line x1="6" y1="9" x2="10" y2="9"></line></svg>';
+const EOS_EDIT_SVG = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>';
 
 function setEosMode(mode) {
     currentEosMode = mode || 'shift';
@@ -3216,56 +3219,69 @@ function setEosMode(mode) {
 
     const titleEl = document.getElementById('addDataModalTitle');
     const subEl = document.getElementById('eosModalSub');
+    const vaultBadge = document.getElementById('shiftVaultTargetBadge');
     const iconEl = document.getElementById('eosModalIcon');
     const submitBtn = document.getElementById('submitShiftBtn');
     const draftBtn = document.getElementById('saveDraftBtn');
     const clearBtn = document.getElementById('clearShiftFormBtn');
     const badgeEl = document.getElementById('eosModeBadge');
-
-    const toggleRailStep = (sec, visible) => {
-        const btn = document.querySelector(`.eos-rail-step[data-target="${sec}"]`);
-        if (btn) btn.style.display = visible ? '' : 'none';
-    };
+    const shiftGrid = document.getElementById('hqFormShift');
+    const optBar = document.getElementById('eosOptionalBar');
+    const gasSec = document.getElementById('eosSecGas');
+    const expSec = document.getElementById('eosSecExpense');
+    const ratSec = document.getElementById('eosSecRatings');
+    const hideGasBtn = document.getElementById('eosHideGasBtn');
+    const draftPill = document.getElementById('eosDraftPill');
 
     if (currentEosMode === 'gas') {
-        ['time', 'earn', 'misc', 'expense', 'ratings', 'all'].forEach(s => toggleRailStep(s, false));
-        toggleRailStep('gas', true);
         if (titleEl) titleEl.textContent = 'Log Gas Fill-Up(s)';
-        if (subEl) subEl.textContent = 'Quick gas entry for non-shift days';
-        if (iconEl) iconEl.textContent = '⛽';
+        if (subEl) { subEl.textContent = 'Quick gas entry for non-shift days'; subEl.style.display = ''; }
+        if (vaultBadge) vaultBadge.style.display = 'none';
+        if (draftPill) draftPill.style.display = 'none';
+        if (iconEl) iconEl.innerHTML = EOS_GAS_SVG;
         if (submitBtn) submitBtn.textContent = '⛽ Save Gas Fill-Up(s)';
         if (draftBtn) draftBtn.style.display = 'none';
         if (clearBtn) clearBtn.style.display = '';
-        if (badgeEl) badgeEl.textContent = '🔓 Gas Quick Log';
+        if (badgeEl) { badgeEl.textContent = 'Gas Quick Log'; badgeEl.style.display = ''; }
+        if (shiftGrid) shiftGrid.style.display = 'none';
+        if (optBar) optBar.style.display = 'none';
+        if (expSec) expSec.style.display = 'none';
+        if (ratSec) ratSec.style.display = 'none';
+        if (hideGasBtn) hideGasBtn.style.display = 'none';
+        if (gasSec) gasSec.style.display = '';
         onEosToggleSection('gas', true);
-        eosJumpTo('gas');
     } else if (currentEosMode === 'edit') {
-        ['time', 'earn', 'misc', 'all'].forEach(s => toggleRailStep(s, true));
-        ['gas', 'expense', 'ratings'].forEach(s => toggleRailStep(s, false));
         if (titleEl) titleEl.textContent = 'Edit Shift & Reimbursements';
-        if (subEl) subEl.textContent = 'Update shift details, reimbursements, and sync to Vault';
-        if (iconEl) iconEl.textContent = '✏️';
+        if (subEl) { subEl.textContent = 'Update shift details & sync to Vault'; subEl.style.display = ''; }
+        if (vaultBadge) vaultBadge.style.display = 'none';
+        if (draftPill) draftPill.style.display = 'none';
+        if (iconEl) iconEl.innerHTML = EOS_EDIT_SVG;
         if (submitBtn) submitBtn.textContent = '💾 Save Shift Changes';
         if (draftBtn) draftBtn.style.display = 'none';
         if (clearBtn) clearBtn.style.display = 'none';
-        eosJumpTo('time');
+        if (badgeEl) { badgeEl.textContent = 'Edit Shift'; badgeEl.style.display = ''; }
+        if (shiftGrid) shiftGrid.style.display = 'grid';
+        if (optBar) optBar.style.display = 'none';
+        if (hideGasBtn) hideGasBtn.style.display = '';
+        if (gasSec) gasSec.style.display = 'none';
+        if (expSec) expSec.style.display = 'none';
+        if (ratSec) ratSec.style.display = 'none';
     } else {
-        ['time', 'earn', 'misc', 'gas', 'expense', 'ratings', 'all'].forEach(s => toggleRailStep(s, true));
         if (titleEl) titleEl.textContent = 'End-of-Shift Log';
-        if (subEl) subEl.textContent = 'Fill in what you have — everything saves together in one tap';
-        if (iconEl) iconEl.textContent = '⚡';
-        if (submitBtn) submitBtn.textContent = '🚀 Save Everything';
+        if (subEl) { subEl.textContent = ''; subEl.style.display = 'none'; }
+        if (vaultBadge) vaultBadge.style.display = '';
+        if (iconEl) iconEl.innerHTML = EOS_LIGHTNING_SVG;
+        if (submitBtn) submitBtn.textContent = 'Save Shift';
         if (draftBtn) draftBtn.style.display = '';
         if (clearBtn) clearBtn.style.display = '';
-        if (badgeEl) badgeEl.textContent = '🔓 Admin Verified';
-        eosJumpTo('time');
+        if (badgeEl) badgeEl.style.display = 'none';
+        if (shiftGrid) shiftGrid.style.display = 'grid';
+        if (optBar) optBar.style.display = 'flex';
+        if (hideGasBtn) hideGasBtn.style.display = '';
+        syncOptionalSectionVisibility();
     }
-}
-
-function eosSetActiveRail(sec) {
-    document.querySelectorAll('.eos-rail-step').forEach(b => {
-        b.classList.toggle('active', b.getAttribute('data-target') === sec);
-    });
+    const body = document.getElementById('eosBody');
+    if (body) body.scrollTop = 0;
 }
 
 function eosSectionId(sec) {
@@ -3273,120 +3289,177 @@ function eosSectionId(sec) {
     return map[sec] || '';
 }
 
-function setEosCardCollapsed(sec, collapsed) {
-    const el = document.getElementById(eosSectionId(sec));
-    if (el) el.classList.toggle('collapsed', !!collapsed);
-}
-
-function toggleEosCard(sec) {
-    const el = document.getElementById(eosSectionId(sec));
-    if (!el) return;
-    el.classList.toggle('collapsed');
-    if (activeRailSec !== 'all') eosSetActiveRail(sec);
-}
-
-function eosJumpTo(sec) {
-    const allSecs = ['time', 'earn', 'misc', 'gas', 'expense', 'ratings'];
-    const allowed = currentEosMode === 'gas'
-        ? ['gas']
-        : (currentEosMode === 'edit' ? ['time', 'earn', 'misc'] : allSecs);
-
-    activeRailSec = sec;
-    eosSetActiveRail(sec);
-
-    const shiftWrap = document.getElementById('hqFormShift');
-    if (shiftWrap) {
-        const showShiftWrap = (currentEosMode !== 'gas') && (sec === 'all' || sec === 'time' || sec === 'earn' || sec === 'misc');
-        shiftWrap.style.display = showShiftWrap ? 'flex' : 'none';
+function syncOptionalSectionVisibility() {
+    if (currentEosMode === 'gas') {
+        const gs = document.getElementById('eosSecGas');
+        if (gs) gs.style.display = '';
+        return;
     }
-
-    if (sec === 'all') {
-        allSecs.forEach(s => {
-            const el = document.getElementById(eosSectionId(s));
-            if (el) el.style.display = allowed.includes(s) ? '' : 'none';
-            if (allowed.includes(s) && (s === 'time' || s === 'earn' || s === 'misc')) {
-                setEosCardCollapsed(s, false);
-            }
+    if (currentEosMode === 'edit') {
+        ['gas', 'expense', 'ratings'].forEach(sec => {
+            const el = document.getElementById(eosSectionId(sec));
+            if (el) el.style.display = 'none';
         });
-    } else {
-        allSecs.forEach(s => {
-            const el = document.getElementById(eosSectionId(s));
-            if (el) el.style.display = (s === sec && allowed.includes(s)) ? '' : 'none';
-        });
-        setEosCardCollapsed(sec, false);
-        if (sec === 'gas' || sec === 'expense' || sec === 'ratings') {
-            const defDate = getShiftFormDefaultIsoDate();
-            if (sec === 'gas') {
-                document.querySelectorAll('#gasRowsContainer .gas-date-input').forEach(el => { if (!el.value) el.value = defDate; });
-            } else if (sec === 'expense') {
-                document.querySelectorAll('#expenseRowsContainer .exp-date-input').forEach(el => { if (!el.value) el.value = defDate; });
-            }
+        return;
+    }
+    const map = [
+        ['gas', 'eosToggleGas', 'eosPillGas'],
+        ['expense', 'eosToggleExpense', 'eosPillExpense'],
+        ['ratings', 'eosToggleRatings', 'eosPillRatings']
+    ];
+    map.forEach(([sec, chkId, pillId]) => {
+        const on = !!(document.getElementById(chkId) || {}).checked;
+        const secEl = document.getElementById(eosSectionId(sec));
+        if (secEl) secEl.style.display = on ? '' : 'none';
+        const pill = document.getElementById(pillId);
+        if (pill) {
+            pill.classList.toggle('active', on);
+            pill.setAttribute('aria-pressed', on ? 'true' : 'false');
         }
+    });
+}
+
+function toggleEosSubpanel(which, forceOpen) {
+    const id = which === 'offapp' ? 'offAppTipsSubcard' : 'eosSecMisc';
+    const btnId = which === 'offapp' ? 'eosToggleOffAppBtn' : 'eosToggleMiscBtn';
+    const panel = document.getElementById(id);
+    const btn = document.getElementById(btnId);
+    if (!panel) return;
+    const isCurrentlyOpen = panel.style.display !== 'none';
+    const open = (typeof forceOpen === 'boolean') ? forceOpen : !isCurrentlyOpen;
+    panel.style.display = open ? '' : 'none';
+    if (btn) btn.classList.toggle('active', open);
+    if (open && typeof forceOpen !== 'boolean') {
+        const focusEl = panel.querySelector('input[type="number"], select, input[type="text"]');
+        if (focusEl && focusEl.offsetParent !== null) focusEl.focus();
     }
+}
 
-    const body = document.getElementById('eosBody');
-    if (body) body.scrollTop = 0;
-    updateEosStepNavButtons();
+function eosHasOffAppData() {
+    return Array.from(document.querySelectorAll('#offAppTipsRowsContainer .offapp-tip-row')).some(r => {
+        const a = parseFloat((r.querySelector('.offapp-amount-input') || {}).value) || 0;
+        const n = ((r.querySelector('.offapp-note-input') || {}).value || '').trim();
+        return a > 0 || n.length > 0;
+    });
+}
 
-    if (arguments[1]) {
-        const targetScope = sec === 'all' ? body : document.getElementById(eosSectionId(sec));
-        if (targetScope) {
-            const firstField = Array.from(targetScope.querySelectorAll('input, select')).find(f =>
+function eosHasMiscData() {
+    return Array.from(document.querySelectorAll('#miscPayRowsContainer .misc-pay-row')).some(r => {
+        const a = parseFloat((r.querySelector('.misc-amount-input') || {}).value) || 0;
+        const n = ((r.querySelector('.misc-note-input') || {}).value || '').trim();
+        return a > 0 || n.length > 0;
+    });
+}
+
+function toggleEosOptionalPill(sec, forceState) {
+    const chkId = sec === 'gas' ? 'eosToggleGas' : (sec === 'expense' ? 'eosToggleExpense' : 'eosToggleRatings');
+    const cb = document.getElementById(chkId);
+    const nextState = (typeof forceState === 'boolean') ? forceState : !(cb && cb.checked);
+    onEosToggleSection(sec, nextState);
+    if (nextState) {
+        const secEl = document.getElementById(eosSectionId(sec));
+        if (secEl) secEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+}
+
+function renderEosExtrasChips() {
+    const wrap = document.getElementById('eosExtrasSummaryChips');
+    if (!wrap) return;
+    const chips = [];
+
+    const offAppRows = document.querySelectorAll('#offAppTipsRowsContainer .offapp-tip-row');
+    offAppRows.forEach((r, idx) => {
+        const method = normalizeOffAppMethod((r.querySelector('.offapp-method-select') || {}).value || 'Cash');
+        const amt = parseFloat((r.querySelector('.offapp-amount-input') || {}).value) || 0;
+        if (amt > 0) {
+            const meta = getOffAppMethodMeta(method);
+            const label = method === 'Cash' ? 'Cash Tip' : `${method} Tip`;
+            chips.push(
+                `<span class="eos-extra-chip is-offapp">${meta.icon} ${escapeHtml(label)} +$${amt.toFixed(2)} <button type="button" class="eos-extra-chip-x" aria-label="Remove ${escapeHtml(label)}" onclick="removeEosExtraChip('offapp', ${idx})">&times;</button></span>`
+            );
+        }
+    });
+
+    const miscRows = document.querySelectorAll('#miscPayRowsContainer .misc-pay-row');
+    miscRows.forEach((r, idx) => {
+        const rawType = ((r.querySelector('.misc-type-select') || {}).value || '').trim();
+        const amt = parseFloat((r.querySelector('.misc-amount-input') || {}).value) || 0;
+        if (amt > 0) {
+            const shortLabel = rawType
+                ? rawType.replace(/\s*\(.*?\)\s*/g, '').replace(' / Bonus', '').trim()
+                : 'Bonus / Misc';
+            chips.push(
+                `<span class="eos-extra-chip is-misc">${escapeHtml(shortLabel)} +$${amt.toFixed(2)} <button type="button" class="eos-extra-chip-x" aria-label="Remove ${escapeHtml(shortLabel)}" onclick="removeEosExtraChip('misc', ${idx})">&times;</button></span>`
+            );
+        }
+    });
+
+    if (chips.length > 0) {
+        wrap.innerHTML = chips.join('');
+        wrap.style.display = 'flex';
+    } else {
+        wrap.innerHTML = '';
+        wrap.style.display = 'none';
+    }
+}
+
+function removeEosExtraChip(kind, rowIdx) {
+    if (kind === 'offapp') {
+        const container = document.getElementById('offAppTipsRowsContainer');
+        if (!container) return;
+        const rows = container.querySelectorAll('.offapp-tip-row');
+        const target = rows[rowIdx];
+        if (!target) return;
+        if (rows.length > 1) {
+            target.remove();
+        } else {
+            const sel = target.querySelector('.offapp-method-select');
+            const amt = target.querySelector('.offapp-amount-input');
+            const note = target.querySelector('.offapp-note-input');
+            if (sel) sel.value = 'Cash';
+            if (amt) amt.value = '0.00';
+            if (note) note.value = '';
+        }
+        if (!eosHasOffAppData()) toggleEosSubpanel('offapp', false);
+    } else if (kind === 'misc') {
+        const container = document.getElementById('miscPayRowsContainer');
+        if (!container) return;
+        const rows = container.querySelectorAll('.misc-pay-row');
+        const target = rows[rowIdx];
+        if (!target) return;
+        if (rows.length > 1) {
+            target.remove();
+        } else {
+            const sel = target.querySelector('.misc-type-select');
+            const amt = target.querySelector('.misc-amount-input');
+            const note = target.querySelector('.misc-note-input');
+            if (sel) sel.value = '';
+            if (amt) amt.value = '0.00';
+            if (note) note.value = '';
+        }
+        if (!eosHasMiscData()) toggleEosSubpanel('misc', false);
+    }
+    recalcShiftPreview();
+    if (currentEosMode === 'shift') saveEosDraft(false);
+}
+
+function eosJumpTo(sec, focusFirst) {
+    if (sec === 'misc') {
+        toggleEosSubpanel('misc', true);
+    } else if ((sec === 'gas' || sec === 'expense' || sec === 'ratings') && currentEosMode !== 'edit') {
+        onEosToggleSection(sec, true);
+    }
+    const target = sec === 'all' ? document.getElementById('eosBody') : document.getElementById(eosSectionId(sec));
+    if (target) {
+        if (sec !== 'all' && typeof target.scrollIntoView === 'function') {
+            target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        if (focusFirst) {
+            const firstField = Array.from(target.querySelectorAll('input, select')).find(f =>
                 f.type !== 'hidden' && f.type !== 'checkbox' && !f.disabled && f.offsetParent !== null
             );
             if (firstField) firstField.focus();
         }
-    }
-}
-
-const EOS_STEP_LABELS = {
-    time: 'Time & Distance',
-    earn: 'Earnings',
-    misc: 'Reimb. & Bonuses',
-    gas: 'Gas',
-    expense: 'Expenses',
-    ratings: 'Ratings',
-    all: 'All Sections'
-};
-
-function getAllowedEosSteps() {
-    if (currentEosMode === 'gas') return ['gas'];
-    if (currentEosMode === 'edit') return ['time', 'earn', 'misc', 'all'];
-    return ['time', 'earn', 'misc', 'gas', 'expense', 'ratings', 'all'];
-}
-
-function updateEosStepNavButtons() {
-    const prevBtn = document.getElementById('eosPrevStepBtn');
-    const nextBtn = document.getElementById('eosNextStepBtn');
-    if (!prevBtn || !nextBtn) return;
-
-    if (currentEosMode === 'gas') {
-        prevBtn.style.display = 'none';
-        nextBtn.style.display = 'none';
-        return;
-    }
-
-    prevBtn.style.display = '';
-    nextBtn.style.display = '';
-    const steps = getAllowedEosSteps();
-    const idx = Math.max(0, steps.indexOf(activeRailSec));
-
-    prevBtn.disabled = idx <= 0;
-    if (idx < steps.length - 1) {
-        nextBtn.disabled = false;
-        nextBtn.textContent = `Next: ${EOS_STEP_LABELS[steps[idx + 1]] || 'Next'} →`;
-    } else {
-        nextBtn.disabled = true;
-        nextBtn.textContent = '✓ All Steps Viewed';
-    }
-}
-
-function eosStepRelative(delta) {
-    const steps = getAllowedEosSteps();
-    const cur = Math.max(0, steps.indexOf(activeRailSec));
-    const nextIdx = Math.max(0, Math.min(steps.length - 1, cur + delta));
-    if (nextIdx !== cur || steps.length === 1) {
-        eosJumpTo(steps[nextIdx], true);
     }
 }
 
@@ -3397,9 +3470,7 @@ function onEosFormKeyDown(event) {
     if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return;
 
     event.preventDefault();
-    const scope = activeRailSec === 'all'
-        ? document.getElementById('eosBody')
-        : document.getElementById(eosSectionId(activeRailSec));
+    const scope = document.getElementById('eosBody');
     if (!scope) return;
 
     const fields = Array.from(scope.querySelectorAll('input, select')).filter(f =>
@@ -3408,8 +3479,6 @@ function onEosFormKeyDown(event) {
     const pos = fields.indexOf(t);
     if (pos !== -1 && pos < fields.length - 1) {
         fields[pos + 1].focus();
-    } else if (activeRailSec !== 'all') {
-        eosStepRelative(1);
     }
 }
 
@@ -3417,12 +3486,7 @@ function onEosToggleSection(sec, checked) {
     const toggleId = sec === 'gas' ? 'eosToggleGas' : (sec === 'expense' ? 'eosToggleExpense' : 'eosToggleRatings');
     const cb = document.getElementById(toggleId);
     if (cb) cb.checked = !!checked;
-    // Keep the currently viewed tab expanded even if toggled off
-    if (activeRailSec === sec) {
-        setEosCardCollapsed(sec, false);
-    } else {
-        setEosCardCollapsed(sec, !checked);
-    }
+    syncOptionalSectionVisibility();
     if (checked) {
         const defDate = getShiftFormDefaultIsoDate();
         if (sec === 'gas') {
@@ -3462,8 +3526,8 @@ async function openAddDataModal(defaultTab = 'shift') {
         if (expCb) expCb.checked = false;
         if (ratCb) ratCb.checked = false;
 
-        ['time', 'earn', 'misc'].forEach(s => setEosCardCollapsed(s, false));
-        ['gas', 'expense', 'ratings'].forEach(s => setEosCardCollapsed(s, true));
+        toggleEosSubpanel('offapp', false);
+        toggleEosSubpanel('misc', false);
     } finally {
         isRestoringEosDraft = false;
     }
@@ -3475,13 +3539,9 @@ async function openAddDataModal(defaultTab = 'shift') {
         restoreEosDraft();
         syncCloudEosDraft(true);
         if (defaultTab === 'expense') {
-            onEosToggleSection('expense', true);
-            eosJumpTo('expense');
+            toggleEosOptionalPill('expense', true);
         } else if (defaultTab === 'ratings') {
-            onEosToggleSection('ratings', true);
-            eosJumpTo('ratings');
-        } else {
-            eosJumpTo('time');
+            toggleEosOptionalPill('ratings', true);
         }
     }
     recalcShiftPreview();
@@ -3498,10 +3558,7 @@ function switchAddDataTab(tabName) {
     } else {
         setEosMode('shift');
         if (tabName === 'expense' || tabName === 'ratings') {
-            onEosToggleSection(tabName, true);
-            eosJumpTo(tabName);
-        } else {
-            eosJumpTo('time');
+            toggleEosOptionalPill(tabName, true);
         }
     }
 }
@@ -3565,8 +3622,8 @@ function addOffAppTipRow(method = 'Cash', amount = 0, note = '') {
     row.innerHTML = `
         <select class="hq-input offapp-method-select" aria-label="Off-App Tip Method" onchange="recalcShiftPreview()">${optsHtml}</select>
         <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input offapp-amount-input" aria-label="Off-App Tip Amount" value="${amtStr}" placeholder="0.00" oninput="recalcShiftPreview()">
-        <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" value="${escapeHtml(String(note || ''))}" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
         <button type="button" class="hq-row-remove-btn" title="Remove row" onclick="removeDynamicRow(this, '#offAppTipsRowsContainer', recalcShiftPreview)">✕</button>
+        <input type="text" class="hq-input offapp-note-input" aria-label="Off-App Tip Note" value="${escapeHtml(String(note || ''))}" placeholder="Optional note (e.g. $cashtag)" oninput="recalcShiftPreview()">
     `;
     container.appendChild(row);
     recalcShiftPreview();
@@ -3689,7 +3746,7 @@ function addMiscPayRow(initialType = '', initialAmount = 0, initialNote = '', in
 
     row.innerHTML = `
         <div class="hq-field-group">
-            <label>Misc Type Dropdown</label>
+            <label>Type</label>
             <select class="hq-select misc-type-select" onchange="recalcShiftPreview()">
                 <option value="">None ($0.00)</option>
                 <option value="💵 Reimbursement" ${selReimb}>💵 Reimbursement (Closed Store / Half-Pay)</option>
@@ -3699,15 +3756,15 @@ function addMiscPayRow(initialType = '', initialAmount = 0, initialNote = '', in
             </select>
         </div>
         <div class="hq-field-group">
-            <label>📅 Date</label>
+            <label>Date</label>
             <input type="date" class="hq-input misc-date-input" value="${dateVal}" ${hasOwnDate ? 'data-touched="1"' : ''} oninput="this.dataset.touched='1'; recalcShiftPreview()">
         </div>
         <div class="hq-field-group">
-            <label>Misc Amount ($)</label>
-            <input type="number" step="0.01" min="0" class="hq-input misc-amount-input" value="${amtVal}" placeholder="0.00" oninput="recalcShiftPreview()">
+            <label>Amount ($)</label>
+            <input type="number" step="0.01" min="0" inputmode="decimal" class="hq-input misc-amount-input" value="${amtVal}" placeholder="0.00" oninput="recalcShiftPreview()">
         </div>
         <div class="hq-field-group misc-note-group">
-            <label>Misc Reason / Note</label>
+            <label>Reason / Note</label>
             <input type="text" class="hq-input misc-note-input" value="${escapeHtml(noteVal)}" placeholder="e.g. Extra delivery fee ($3.78)" oninput="recalcShiftPreview()">
         </div>
         <button type="button" class="remove-misc-row-btn" onclick="this.parentElement.remove(); recalcShiftPreview(); saveEosDraft(false);" title="Remove Misc Row">&times;</button>
@@ -3875,11 +3932,11 @@ function recalcShiftPreview() {
     }
 
     const hintEl = document.getElementById('shiftTotalHrsHint');
-    if (hintEl) hintEl.textContent = `Total: ${calcHoursFormatted}`;
+    if (hintEl) hintEl.textContent = `Total ${calcHoursFormatted}`;
     syncUntouchedMiscDates('#miscPayRowsContainer', getShiftFormDefaultIsoDate());
 
     const targetBadge = document.getElementById('shiftVaultTargetBadge');
-    if (targetBadge) targetBadge.textContent = `🏛️ Target: ${targetMonth} ${targetYear} Vault`;
+    if (targetBadge) targetBadge.textContent = `${targetMonth} ${targetYear} Vault`;
     updateSameDayMilesHint(startVal);
 
     const { miscAmount } = collectMiscPaySummary();
@@ -3897,12 +3954,12 @@ function recalcShiftPreview() {
     const pDed = document.getElementById('previewShiftDeduction');
 
     if (pTotal) pTotal.textContent = `$${grossTotal.toFixed(2)}`;
-    if (pHourly) pHourly.textContent = `$${hourlyRate.toFixed(2)} / hr`;
+    if (pHourly) pHourly.textContent = `$${hourlyRate.toFixed(2)}`;
     if (pTaxes) pTaxes.textContent = `$${taxSetAside.toFixed(2)}`;
     if (pDed) pDed.textContent = `$${irsDeduction.toFixed(2)}`;
 
     updateEosChipsAndFooter({
-        startVal, endVal, activeStr, miles, grossTotal, taxSetAside, basePay, tips, cashTips, miscAmount
+        startVal, endVal, activeStr, miles, grossTotal, taxSetAside, irsDeduction, basePay, tips, cashTips, miscAmount
     });
 
     return {
@@ -3966,8 +4023,8 @@ function updateEosChipsAndFooter(shiftInfo) {
         const grossTotal = basePay + tips + cashTips + miscAmount;
         const startVal = (document.getElementById('shiftStartInput') || {}).value || '';
         const yr = startVal && !isNaN(new Date(startVal).getTime()) ? new Date(startVal).getFullYear() : new Date().getFullYear();
-        const irsDed = miles * getIrsMileageRate(yr);
-        const schedCNet = Math.max(0, grossTotal - irsDed);
+        const irsDeduction = miles * getIrsMileageRate(yr);
+        const schedCNet = Math.max(0, grossTotal - irsDeduction);
         return {
             startVal,
             endVal: (document.getElementById('shiftEndInput') || {}).value || '',
@@ -3975,6 +4032,7 @@ function updateEosChipsAndFooter(shiftInfo) {
             miles,
             grossTotal,
             taxSetAside: schedCNet * (0.9235 * 0.153 + 0.10),
+            irsDeduction,
             basePay, tips, cashTips, miscAmount
         };
     })();
@@ -3986,56 +4044,44 @@ function updateEosChipsAndFooter(shiftInfo) {
     const gasSum = getGasRowsSummaryFromDom();
     const expSum = getExpenseRowsSummaryFromDom();
     const activeGasCost = gasOn ? gasSum.totalCost : 0;
+    const irsDed = Number(info.irsDeduction || 0);
+    const taxPlusGas = info.taxSetAside + activeGasCost;
     const netKeep = info.grossTotal - info.taxSetAside - activeGasCost;
 
     const fGas = document.getElementById('eosFooterGas');
     const fNet = document.getElementById('eosFooterNet');
+    const fTaxGas = document.getElementById('eosFooterTaxAndGas');
     if (fGas) fGas.textContent = activeGasCost > 0 ? `-$${activeGasCost.toFixed(2)}` : '$0.00';
     if (fNet) fNet.textContent = `$${netKeep.toFixed(2)}`;
+    if (fTaxGas) {
+        fTaxGas.textContent = taxPlusGas > 0.004 ? `-$${taxPlusGas.toFixed(2)}` : '$0.00';
+        fTaxGas.classList.toggle('has-deduction', taxPlusGas > 0.004);
+        fTaxGas.title = `Est. Tax $${info.taxSetAside.toFixed(2)} · Gas $${activeGasCost.toFixed(2)} · IRS Mileage $${irsDed.toFixed(2)}`;
+    }
 
-    // Chips
-    const deliv = (document.getElementById('shiftDeliveriesInput') || {}).value;
-    const timeParts = [];
-    const dTxt = fmtShortChipDate(info.startVal);
-    const sTxt = fmtShortChipTime(info.startVal);
-    const eTxt = fmtShortChipTime(info.endVal);
-    if (dTxt) timeParts.push(dTxt);
-    if (sTxt && eTxt) timeParts.push(`${sTxt} – ${eTxt}`);
-    if (info.activeStr) timeParts.push(`${info.activeStr} active`);
-    if (info.miles > 0) timeParts.push(`${info.miles} mi`);
-    if (deliv !== '' && deliv !== undefined) timeParts.push(`${deliv} orders`);
-
-    const setChip = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-    setChip('eosChipTime', timeParts.join(' • ') || 'Required');
-    setChip('eosChipEarn', (info.basePay > 0 || info.tips > 0 || info.cashTips > 0)
-        ? `Base $${info.basePay.toFixed(2)} • Tips $${info.tips.toFixed(2)} • Off-App $${info.cashTips.toFixed(2)}`
-        : 'Required');
-
-    const miscRows = document.querySelectorAll('#miscPayRowsContainer .misc-pay-row');
-    let miscFilled = 0;
-    miscRows.forEach(r => {
-        const a = parseFloat((r.querySelector('.misc-amount-input') || {}).value) || 0;
-        const n = ((r.querySelector('.misc-note-input') || {}).value || '').trim();
-        if (a > 0 || n) miscFilled++;
-    });
-    setChip('eosChipMisc', miscFilled > 0 ? `${miscFilled} item${miscFilled === 1 ? '' : 's'} • +$${info.miscAmount.toFixed(2)}` : 'None — $0.00');
-    setChip('eosChipGas', gasOn ? `${gasSum.validCount || gasSum.rowCount} fill-up(s) • $${gasSum.totalCost.toFixed(2)}` : 'Optional — off');
-    setChip('eosChipExpense', expOn ? `${expSum.validCount || expSum.rowCount} item(s) • $${expSum.totalCost.toFixed(2)}` : 'Optional — off');
-    setChip('eosChipRatings', ratOn ? 'Included' : 'Optional — off');
-
-    // Rail step completion indicators
-    const setDone = (sec, done) => {
-        const b = document.querySelector(`.eos-rail-step[data-target="${sec}"]`);
-        if (b) b.classList.toggle('done', !!done);
+    // Optional pill badges & active states
+    const setPillBadge = (pillId, badgeId, on, text) => {
+        const pill = document.getElementById(pillId);
+        const badge = document.getElementById(badgeId);
+        if (pill) {
+            pill.classList.toggle('active', !!on);
+            pill.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+        if (badge) {
+            if (on && text) {
+                badge.textContent = text;
+                badge.style.display = 'inline-flex';
+            } else {
+                badge.textContent = '';
+                badge.style.display = 'none';
+            }
+        }
     };
-    const timeDone = !!(info.startVal && info.endVal && info.activeStr && (document.getElementById('shiftMilesInput') || {}).value !== '' && deliv !== '');
-    const earnDone = ((document.getElementById('shiftBasePayInput') || {}).value !== '' && (document.getElementById('shiftTipsInput') || {}).value !== '');
-    setDone('time', timeDone);
-    setDone('earn', earnDone);
-    setDone('misc', miscFilled > 0);
-    setDone('gas', gasOn && gasSum.validCount > 0);
-    setDone('expense', expOn && expSum.validCount > 0);
-    setDone('ratings', ratOn);
+    setPillBadge('eosPillGas', 'eosPillGasBadge', gasOn && currentEosMode !== 'gas', gasSum.totalCost > 0 ? `$${gasSum.totalCost.toFixed(2)}` : 'On');
+    setPillBadge('eosPillExpense', 'eosPillExpenseBadge', expOn, expSum.totalCost > 0 ? `$${expSum.totalCost.toFixed(2)}` : 'On');
+    setPillBadge('eosPillRatings', 'eosPillRatingsBadge', ratOn, 'Included');
+
+    renderEosExtrasChips();
 }
 
 /* --- Multi-Row Bulk Gas Entry Builders & Calculators --- */
@@ -4425,22 +4471,25 @@ async function saveEosDraft(showToast = false) {
 
         if (showToast) {
             const btn = document.getElementById('saveDraftBtn');
-            const origText = btn ? btn.textContent : '☁️ Save Draft';
-            if (btn) { btn.disabled = true; btn.textContent = '☁️ Saving...'; }
+            const lbl = document.getElementById('saveDraftBtnText');
+            const origText = lbl ? lbl.textContent : 'Save Draft';
+            if (btn) btn.disabled = true;
+            if (lbl) lbl.textContent = 'Saving...';
             try {
                 const res = await postApiMutation('saveShiftDraft', { draftJson });
                 if (res && res.success) {
-                    setEosDraftPillText('☁️ Saved to cloud', true);
+                    setEosDraftPillText('Cloud Draft Saved', true);
                     showHqToast('Draft saved to cloud — finish from any device!');
                 } else {
-                    setEosDraftPillText('💾 Draft saved locally', true);
+                    setEosDraftPillText('Draft Saved Locally', true);
                     showHqToast('Saved locally (cloud sync failed — will retry).', true);
                 }
             } catch (err) {
-                setEosDraftPillText('💾 Draft saved locally', true);
+                setEosDraftPillText('Draft Saved Locally', true);
                 showHqToast('Saved locally (offline — will sync when back online).');
             } finally {
-                if (btn) { btn.disabled = false; btn.textContent = origText; }
+                if (btn) btn.disabled = false;
+                if (lbl) lbl.textContent = origText;
             }
             return;
         }
@@ -4449,9 +4498,9 @@ async function saveEosDraft(showToast = false) {
             cloudDraftSaveTimer = null;
             const res = await postApiSilent('saveShiftDraft', { draftJson });
             if (res && res.success) {
-                setEosDraftPillText('☁️ Saved to cloud', true);
+                setEosDraftPillText('Cloud Draft Saved', true);
             } else {
-                setEosDraftPillText('💾 Draft saved locally', true);
+                setEosDraftPillText('Draft Saved Locally', true);
             }
         }, 3000);
     } catch (e) {}
@@ -4537,8 +4586,9 @@ function restoreEosDraft() {
         onEosToggleSection('gas', !!d.gasOn);
         onEosToggleSection('expense', !!d.expOn);
         onEosToggleSection('ratings', !!d.ratOn);
-        const pill = document.getElementById('eosDraftPill');
-        if (pill) pill.style.display = 'inline-flex';
+        toggleEosSubpanel('offapp', eosHasOffAppData());
+        toggleEosSubpanel('misc', eosHasMiscData());
+        setEosDraftPillText('Cloud Draft Saved', true);
         recalcShiftPreview();
         return true;
     } catch (e) { return false; }
@@ -4567,6 +4617,8 @@ function resetEndOfShiftAll(clearDraft = true) {
         onEosToggleSection('expense', false);
         onEosToggleSection('ratings', false);
     }
+    toggleEosSubpanel('offapp', false);
+    toggleEosSubpanel('misc', false);
     if (clearDraft) clearEosDraft();
     recalcShiftPreview();
 }
@@ -5010,32 +5062,42 @@ function openEditShiftModal(shiftId, startStr) {
 
     const { cleanMiscNote, offAppRows } = splitMiscAndOffAppNote(shift.miscNote);
     const offAppContainer = document.getElementById('offAppTipsRowsContainer');
+    let hasEditOffApp = false;
     if (offAppContainer) {
         offAppContainer.innerHTML = '';
         if (offAppRows.length > 0) {
             offAppRows.forEach(o => addOffAppTipRow(o.method, o.amount, o.note));
+            hasEditOffApp = offAppRows.some(o => Number(o.amount || 0) > 0 || String(o.note || '').trim());
         } else if (Number(shift.cashTips || 0) > 0) {
             addOffAppTipRow('Cash', Number(shift.cashTips), '');
+            hasEditOffApp = true;
         } else {
             addOffAppTipRow('Cash', 0, '');
         }
     }
 
     const container = document.getElementById('miscPayRowsContainer');
+    let hasEditMisc = false;
     if (container) {
         container.innerHTML = '';
         const parsedRows = parseMiscNoteToRows(cleanMiscNote, shift.miscCategory, shift.miscAmount);
         if (parsedRows.length > 0) {
             parsedRows.forEach(p => addMiscPayRow(p.cat || '💵 Reimbursement', p.amount || 0, p.note, displayDateToIso(p.date)));
+            hasEditMisc = parsedRows.some(p => Number(p.amount || 0) > 0 || String(p.note || '').trim());
         } else {
             addMiscPayRow('💵 Reimbursement', 0, '', '');
         }
     }
 
-    const badge = document.getElementById('eosModeBadge');
-    if (badge) badge.textContent = shift.id ? `ID: ${shift.id}` : `Date: ${shift.start || ''}`;
+    toggleEosSubpanel('offapp', hasEditOffApp);
+    toggleEosSubpanel('misc', hasEditMisc);
 
-    eosJumpTo('time');
+    const badge = document.getElementById('eosModeBadge');
+    if (badge) {
+        badge.textContent = shift.id ? `ID: ${shift.id}` : `Date: ${shift.start || ''}`;
+        badge.style.display = '';
+    }
+
     recalcShiftPreview();
 
     const overlay = document.getElementById('addDataModalOverlay');
